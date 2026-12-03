@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Protokoll, Source-Host, Mini-Server (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: |
+          # embed-admin-ui bettet admin-ui/dist ein – für Clippy reicht ein Platzhalter
+          mkdir -p admin-ui/dist && [ -f admin-ui/dist/index.html ] || echo '<!doctype html>' > admin-ui/dist/index.html
+          cargo clippy -p vibe-source-protocol -p vibe-source-host -p vibe-source-server --all-targets --all-features -- -D warnings
+      - name: Tests
+        run: cargo test -p vibe-source-protocol -p vibe-source-host -p vibe-source-server
+      - name: JSON-Schemas aktuell?
+        run: cargo run -q -p vibe-source-protocol --example gen-schema --features schema -- --check
+
+  admin-ui:
+    name: Admin-UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: admin-ui/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+
+  launcher-windows:
+    name: Launcher (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/launcher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/launcher/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
+      - name: Clippy + Tests (Rust-Kern)
+        run: |
+          cargo clippy -p vibe-games-launcher --all-targets -- -D warnings
+          cargo test -p vibe-games-launcher
+      - name: Installer bauen (ohne Updater-Signatur)
+        run: pnpm tauri build --config src-tauri/tauri.nosign.conf.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vibe-games-windows
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+          if-no-files-found: error
+
+  docker:
+    name: Docker-Image Mini-Server
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: ghcr.io/vibec-studios/vibe-source-server:main
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
