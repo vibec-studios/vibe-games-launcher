@@ -49,7 +49,8 @@ pub async fn api_error(resp: Response) -> Error {
     match serde_json::from_slice::<ApiError>(&body) {
         Ok(e) => {
             let mut message = e.error.message;
-            if e.error.code == "rate_limited" {
+            // Nur ergänzen, wenn die Server-Meldung die Wartezeit nicht schon nennt.
+            if e.error.code == "rate_limited" && !message.contains("erneut") {
                 if let Some(r) = retry_after {
                     message = format!("{message} (bitte in {r} s erneut versuchen)");
                 }

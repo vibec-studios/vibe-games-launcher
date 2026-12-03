@@ -98,7 +98,7 @@
         </div>
         <div class="user-actions">
           <button class="btn quiet" type="button" onclick={() => (showPw = !showPw)} data-testid="password-toggle">Passwort ändern</button>
-          <button class="btn" type="button" onclick={() => app.run(() => api.logout(source.key), "Abgemeldet")} data-testid="account-logout">
+          <button class="btn" type="button" onclick={() => app.run(async () => { await api.logout(source.key); mode = "login"; error = null; }, "Abgemeldet")} data-testid="account-logout">
             <Icon name="logout" size={15} /> Abmelden
           </button>
         </div>

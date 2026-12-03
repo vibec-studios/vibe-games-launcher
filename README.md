@@ -27,6 +27,15 @@ Dieses Repository enthält alles Öffentliche rund um **Vibe Games**:
 | **Source-Host-Bibliothek** | [`crates/vibe-source-host`](crates/vibe-source-host) | Katalog, Dateien mit Range-Requests, Uploads, Medien, GitHub-Release-Import (auch aus privaten Repos über ein Server-Token), Admin-API. Grundlage des Mini-Servers und des offiziellen Backends. |
 | **Admin-UI** | [`admin-ui`](admin-ui) | Svelte-Oberfläche für Spiele, Banner, Galerie, Update-Logs, Versionen, Builds und Dateien. API: [`docs/ADMIN-API.md`](docs/ADMIN-API.md). |
 
+### Screenshots
+
+| | |
+|---|---|
+| <img src="docs/images/launcher-library.png" alt="Bibliothek mit zwei Sources" width="100%"> | <img src="docs/images/launcher-download.png" alt="Download pausiert" width="100%"> |
+| Bibliothek mit zwei Sources · *Library with two sources* | Fortsetzbarer Download · *Resumable download* |
+| <img src="docs/images/launcher-detail-dark.png" alt="Spieldetail (dunkel)" width="100%"> | <img src="docs/images/admin-versionen-dunkel.png" alt="Admin-UI des Mini-Servers" width="100%"> |
+| Dunkles Farbschema · *Dark theme* | Admin-UI des Mini-Servers · *Mini server admin UI* |
+
 ### Sources
 
 Spiele kommen aus **Sources** – das ist nur eine URL, unter der ein `source.json` liegt. Voreingestellt ist die
