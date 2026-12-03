@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Claims der JWTs (Access- und Spiel-Tokens), Algorithmus `EdDSA` (Ed25519), `kid` im Header.",
+  "properties": {
+    "aud": {
+      "description": "`vibe-games` (Access-Token) oder `henny-mp` (Spiel-Token).",
+      "type": "string"
+    },
+    "exp": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "game": {
+      "description": "Nur bei Spiel-Tokens: Spiel-ID.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "iat": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "iss": {
+      "description": "Aussteller = öffentliche Basis-URL der Source, z. B. `https://games.henny.dev`.",
+      "type": "string"
+    },
+    "jti": {
+      "type": "string"
+    },
+    "name": {
+      "description": "Nutzername zum Zeitpunkt der Ausstellung.",
+      "type": "string"
+    },
+    "sub": {
+      "description": "Konto-ID.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "iss",
+    "sub",
+    "aud",
+    "exp",
+    "iat",
+    "jti",
+    "name"
+  ],
+  "title": "JwtClaims",
+  "type": "object"
+}

@@ -1,0 +1,12 @@
+Vibe Games Launcher
+Copyright 2026 Vibe Craft Studios
+
+The source code is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Not covered by that license – see https://github.com/vibec-studios/.github/blob/main/LICENSING.md :
+  - our names and logos ("Vibe", "Vibe Games", "Vibe Craft Studios") – TRADEMARKS.md,
+  - artwork and icons, in this repository in particular apps/launcher/src-tauri/icons/**,
+  - games and media served by the official source (games.henny.dev) – they belong to their authors,
+  - access to the official Vibe Games services (games.henny.dev, Henny multiplayer services) – SERVICES.md.
+
+Forks must use their own name, their own artwork and their own default source.

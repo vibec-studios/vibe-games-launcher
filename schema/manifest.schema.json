@@ -1,0 +1,392 @@
+{
+  "$defs": {
+    "Archive": {
+      "description": "Archiv-Build.",
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/ArchiveFormat",
+          "default": "zip"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "description": "Größe des Archivs in Bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stripPrefix": {
+          "description": "Präfix, das beim Entpacken abgeschnitten wird (z. B. `Salzwind/`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "size",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "ArchiveFormat": {
+      "enum": [
+        "zip"
+      ],
+      "type": "string"
+    },
+    "Build": {
+      "description": "Build einer Version für eine Plattform.\n\nEntweder **Dateiliste** (`files`, bevorzugt: inhaltsadressiert, Updates laden nur geänderte\nDateien) **oder** **Archiv** (`archive`, z. B. ZIP). Ist beides gesetzt, nutzt der Launcher `files`.",
+      "properties": {
+        "archive": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Archive"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/FileEntry"
+          },
+          "type": "array"
+        },
+        "launch": {
+          "$ref": "#/$defs/LaunchConfig"
+        },
+        "platform": {
+          "description": "Plattform-Kennung, z. B. `windows-x86_64` oder `any`.",
+          "type": "string"
+        },
+        "size": {
+          "description": "Gesamtgröße der installierten Dateien in Bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "platform",
+        "size",
+        "launch"
+      ],
+      "type": "object"
+    },
+    "Channel": {
+      "anyOf": [
+        {
+          "enum": [
+            "stable",
+            "beta"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Weitere Kanäle (z. B. `nightly`), als freier String.",
+          "type": "string"
+        }
+      ],
+      "description": "Release-Kanal einer Version."
+    },
+    "FileEntry": {
+      "description": "Eine Datei des Builds.",
+      "properties": {
+        "executable": {
+          "description": "Ausführbar-Bit (Linux/macOS).",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Relativer Pfad im Installationsordner, `/` als Trenner (siehe [`crate::paths`]).",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "SHA-256 des Inhalts, 64 Hex-Zeichen klein.",
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "description": "Download-URL; fehlt sie, gilt `files/<sha256>`. Der Server muss Range-Requests unterstützen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "GameVersion": {
+      "description": "Eine veröffentlichte Version mit Update-Log und Builds je Plattform.",
+      "properties": {
+        "builds": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Build"
+          },
+          "type": "array"
+        },
+        "changelog": {
+          "description": "Update-Log dieser Version (Markdown).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "channel": {
+          "$ref": "#/$defs/Channel",
+          "default": "stable"
+        },
+        "releasedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Titel der Version, z. B. „Waffen, Nebenmissionen & lebendigere Insel“.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "Versionskennung (frei, empfohlen SemVer ohne `v`, z. B. `0.3.0`). Eindeutig je Spiel.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
+    "LaunchConfig": {
+      "description": "Wie das Spiel gestartet wird.",
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Zusätzliche Umgebungsvariablen. `VIBE_GAMES_*`/`HENNY_MP_URL` setzt der Launcher selbst und überschreibt sie.",
+          "type": "object"
+        },
+        "executable": {
+          "description": "Relativer Pfad der ausführbaren Datei im Installationsordner, z. B. `Salzwind.exe`.",
+          "type": "string"
+        },
+        "workingDir": {
+          "description": "Arbeitsverzeichnis relativ zum Installationsordner (Standard: Installationsordner).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "executable"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "MediaItem": {
+      "description": "Bild oder Video der Galerie.",
+      "properties": {
+        "caption": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/MediaKind",
+          "default": "image"
+        },
+        "thumbnail": {
+          "description": "Kleine Vorschau (optional; sonst `url`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "MediaKind": {
+      "enum": [
+        "image",
+        "video"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /games/<id>/manifest.json` – vollständige Beschreibung eines Spiels.",
+  "properties": {
+    "banner": {
+      "description": "Großes Hintergrundbild der Detailseite.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cover": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "description": "Lange Beschreibung (Markdown, ohne HTML).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "developer": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "gallery": {
+      "description": "Bildergalerie (Screenshots, Videos).",
+      "items": {
+        "$ref": "#/$defs/MediaItem"
+      },
+      "type": "array"
+    },
+    "icon": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "latest": {
+      "description": "Neueste stabile Version (muss in `versions` vorkommen).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "links": {
+      "items": {
+        "$ref": "#/$defs/Link"
+      },
+      "type": "array"
+    },
+    "logo": {
+      "description": "Schriftzug/Logo (transparent), optional über dem Banner.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "protocol": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "title": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "versions": {
+      "default": [],
+      "description": "Versionen, **neueste zuerst**. Jede Version trägt ihr eigenes Update-Log.",
+      "items": {
+        "$ref": "#/$defs/GameVersion"
+      },
+      "type": "array"
+    },
+    "website": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "protocol",
+    "id",
+    "title"
+  ],
+  "title": "GameManifest",
+  "type": "object"
+}

@@ -1,0 +1,65 @@
+{
+  "$defs": {
+    "AccountUser": {
+      "properties": {
+        "createdAt": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "emailVerified": {
+          "default": false,
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Stabile Konto-ID (UUID).",
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "email",
+        "createdAt"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "accessToken": {
+      "description": "JWT, kurzlebig (Standard 15 min). Header: `Authorization: Bearer <accessToken>`.",
+      "type": "string"
+    },
+    "expiresIn": {
+      "description": "Restlaufzeit des Access-Tokens in Sekunden.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "refreshToken": {
+      "description": "Undurchsichtiges Token, langlebig (Standard 30 Tage), wird bei jedem Refresh ersetzt.",
+      "type": "string"
+    },
+    "tokenType": {
+      "description": "Immer `Bearer`.",
+      "type": "string"
+    },
+    "user": {
+      "$ref": "#/$defs/AccountUser"
+    }
+  },
+  "required": [
+    "accessToken",
+    "refreshToken",
+    "expiresIn",
+    "tokenType",
+    "user"
+  ],
+  "title": "TokenResponse",
+  "type": "object"
+}

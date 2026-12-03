@@ -1,0 +1,239 @@
+{
+  "$defs": {
+    "AuthMode": {
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Keine Anmeldung.",
+          "type": "string"
+        },
+        {
+          "const": "account",
+          "description": "Konten mit E-Mail/Nutzername/Passwort über die Konto-API (siehe [`crate::account`]).",
+          "type": "string"
+        },
+        {
+          "const": "key",
+          "description": "Zugangsschlüssel, den der Betreiber vergibt; der Launcher schickt ihn als `Authorization: Bearer <key>`.",
+          "type": "string"
+        }
+      ]
+    },
+    "AuthRequired": {
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Alles öffentlich.",
+          "type": "string"
+        },
+        {
+          "const": "downloads",
+          "description": "Katalog öffentlich, Dateien (`files/…`, Archive) nur mit Anmeldung.",
+          "type": "string"
+        },
+        {
+          "const": "all",
+          "description": "Auch Manifeste und Medien nur mit Anmeldung (`source.json` bleibt immer öffentlich).",
+          "type": "string"
+        }
+      ]
+    },
+    "GameSummary": {
+      "description": "Kurzeintrag eines Spiels in `source.json`.",
+      "properties": {
+        "banner": {
+          "description": "Breites Hintergrundbild (16:9 oder breiter), auch für die Kachel.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cover": {
+          "description": "Kachelbild (Hochformat 2:3 oder 16:9); fehlt es, nimmt der Launcher das Banner.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stabile Spiel-ID (`[a-z0-9][a-z0-9._-]*`, max. 64 Zeichen).",
+          "type": "string"
+        },
+        "latestVersion": {
+          "description": "Neueste stabile Version.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "manifest": {
+          "description": "URL des Manifests, Standard `games/<id>/manifest.json`.",
+          "type": "string"
+        },
+        "platforms": {
+          "description": "Plattformen, für die es Builds gibt (siehe [`crate::platform`]).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "description": "Ein Satz für die Kachel.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "manifest"
+      ],
+      "type": "object"
+    },
+    "Services": {
+      "description": "Zusatzdienste einer Source.",
+      "properties": {
+        "multiplayer": {
+          "description": "Basis-URL der Multiplayer-API (Henny Multiplayer-Services), wird Spielen als `HENNY_MP_URL` übergeben.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SourceAuth": {
+      "description": "Zugriffsschutz einer Source.",
+      "properties": {
+        "accountUrl": {
+          "description": "Optionale Web-Seite für Konto-Verwaltung / Passwort vergessen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "api": {
+          "description": "Basis der Konto-API relativ zur Source-Basis (Standard `api/v1`), nur bei `mode = \"account\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gameTokens": {
+          "description": "Ob die Source Spiel-Tokens ausgibt (`POST <api>/auth/game-token`).",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/AuthMode",
+          "default": "none",
+          "description": "Art der Anmeldung."
+        },
+        "registration": {
+          "description": "Ob Registrieren über die API möglich ist (`POST <api>/auth/register`).",
+          "type": "boolean"
+        },
+        "required": {
+          "$ref": "#/$defs/AuthRequired",
+          "default": "none",
+          "description": "Wofür eine Anmeldung nötig ist."
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /source.json` – Beschreibung einer Source und Liste ihrer Spiele.",
+  "properties": {
+    "auth": {
+      "$ref": "#/$defs/SourceAuth",
+      "default": {
+        "mode": "none",
+        "required": "none"
+      },
+      "description": "Anmeldung/Zugriffsschutz der Source."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "games": {
+      "default": [],
+      "description": "Sichtbare Spiele der Source (versteckte Spiele fehlen).",
+      "items": {
+        "$ref": "#/$defs/GameSummary"
+      },
+      "type": "array"
+    },
+    "homepage": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "icon": {
+      "description": "Quadratisches Icon (PNG/SVG/WebP, empfohlen ≥ 256 px).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "description": "Stabile, kurze Kennung der Source (`[a-z0-9][a-z0-9._-]*`), z. B. `henny-games`.",
+      "type": "string"
+    },
+    "name": {
+      "description": "Anzeigename, z. B. „Vibe Games“.",
+      "type": "string"
+    },
+    "protocol": {
+      "description": "Protokollversion des Dokuments (aktuell `1`).",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "services": {
+      "$ref": "#/$defs/Services",
+      "description": "Zusatzdienste der Source (z. B. Multiplayer)."
+    },
+    "updatedAt": {
+      "description": "Zeitpunkt der letzten Katalogänderung.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "protocol",
+    "id",
+    "name"
+  ],
+  "title": "SourceIndex",
+  "type": "object"
+}
