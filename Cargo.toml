@@ -2,6 +2,9 @@
 resolver = "2"
 members = [
     "crates/vibe-source-protocol",
+    "crates/vibe-source-host",
+    "crates/vibe-source-server",
+    "apps/launcher/src-tauri",
 ]
 
 [workspace.package]
@@ -11,6 +14,10 @@ license = "Apache-2.0"
 repository = "https://github.com/vibec-studios/vibe-games-launcher"
 authors = ["Vibe Craft Studios"]
 rust-version = "1.85"
+
+[workspace.dependencies]
+vibe-source-protocol = { path = "crates/vibe-source-protocol" }
+vibe-source-host = { path = "crates/vibe-source-host" }
 
 [profile.release]
 lto = "thin"

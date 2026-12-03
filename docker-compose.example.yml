@@ -1,0 +1,33 @@
+# Beispiel: Vibe Source Server mit Docker Compose.
+#   cp .env.example .env   # anpassen (PUBLIC_URL, ADMIN_PASSWORD, …)
+#   cp docker-compose.example.yml docker-compose.yml
+#   docker compose up -d --build
+# Details: docs/SELF-HOSTING.md
+
+services:
+  vibe-source:
+    build: .
+    image: vibe-source-server:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      BIND: 0.0.0.0:8080
+    ports:
+      # Nur lokal veröffentlichen – davor sitzt ein Reverse-Proxy mit TLS (Caddy, nginx, Traefik …)
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - vibe-data:/data
+    stop_grace_period: 30s
+
+  # Optional: Caddy als Reverse-Proxy mit automatischem TLS.
+  # caddy:
+  #   image: caddy:2
+  #   restart: unless-stopped
+  #   ports: ["80:80", "443:443"]
+  #   command: caddy reverse-proxy --from games.example.org --to vibe-source:8080
+  #   volumes: [caddy-data:/data]
+
+volumes:
+  vibe-data:
+  # caddy-data:

@@ -1,0 +1,384 @@
+//! Admin-Endpunkte für GitHub: Releases auflisten, importieren, Verknüpfungen (Auto-Import) verwalten.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use vibe_source_protocol::LaunchConfig;
+
+use crate::admin::games::get_game_row;
+use crate::admin::session::AdminSession;
+use crate::error::{AppError, AppResult};
+use crate::github::{self, LinkDto, LinkRow, ReleasesResult, LINK_COLS};
+use crate::jobs::{self, BuildImportParams, BuildSource, NewVersion};
+use crate::state::AppState;
+use crate::util::{self, ClientIp, JsonBody, PathParams, QueryParams};
+
+#[derive(Deserialize)]
+pub(crate) struct RepoQuery {
+    repo: String,
+}
+
+pub(crate) async fn releases(
+    State(state): State<AppState>,
+    _s: AdminSession,
+    QueryParams(q): QueryParams<RepoQuery>,
+) -> AppResult<Response> {
+    let repo = q
+        .repo
+        .trim()
+        .trim_start_matches("https://github.com/")
+        .trim_end_matches('/')
+        .to_string();
+    let items = match state.github.releases(&repo, 30, None).await? {
+        ReleasesResult::Releases { items, .. } => items,
+        ReleasesResult::NotModified => vec![],
+    };
+    let imported: Vec<(String, String, String, String)> =
+        sqlx::query_as("SELECT tag, platform, game_id, version FROM github_imports WHERE repo = ?")
+            .bind(repo.to_lowercase())
+            .fetch_all(&state.db)
+            .await?;
+    let out: Vec<Value> = items
+        .into_iter()
+        .map(|r| {
+            let imp: Vec<Value> = imported
+                .iter()
+                .filter(|(t, ..)| *t == r.tag_name)
+                .map(|(_, p, g, v)| json!({ "platform": p, "gameId": g, "version": v }))
+                .collect();
+            json!({
+                "id": r.id,
+                "tag": r.tag_name,
+                "version": util::version_from_tag(&r.tag_name),
+                "name": r.name,
+                "body": r.body,
+                "prerelease": r.prerelease,
+                "draft": r.draft,
+                "publishedAt": r.published_at,
+                "htmlUrl": r.html_url,
+                "assets": r.assets.iter().map(|a| json!({
+                    "id": a.id, "name": a.name, "size": a.size, "contentType": a.content_type, "digest": a.digest,
+                    "platformGuess": util::guess_platform(&a.name),
+                })).collect::<Vec<_>>(),
+                "imported": imp,
+            })
+        })
+        .collect();
+    Ok(axum::Json(json!({ "items": out, "repo": repo })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ImportBody {
+    repo: String,
+    asset_id: u64,
+    platform: String,
+    version: String,
+    #[serde(default)]
+    tag: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    changelog: Option<String>,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default)]
+    released_at: Option<String>,
+    #[serde(default)]
+    publish: bool,
+    #[serde(default)]
+    replace: bool,
+    #[serde(default)]
+    launch: Option<LaunchConfig>,
+}
+
+pub(crate) async fn import(
+    State(state): State<AppState>,
+    s: AdminSession,
+    ip: ClientIp,
+    PathParams(game_id): PathParams<String>,
+    JsonBody(b): JsonBody<ImportBody>,
+) -> AppResult<Response> {
+    get_game_row(&state, &game_id).await?;
+    github::validate_repo(&b.repo)?;
+    let params = BuildImportParams {
+        game_id: game_id.clone(),
+        version: b.version.trim().to_string(),
+        platform: b.platform,
+        source: BuildSource::Github {
+            repo: b.repo.clone(),
+            asset_id: b.asset_id,
+        },
+        format: Default::default(),
+        launch: b.launch,
+        replace: b.replace,
+        create_version: Some(NewVersion {
+            title: b.title,
+            changelog: b.changelog,
+            channel: b.channel,
+            released_at: b.released_at,
+            publish: b.publish,
+        }),
+        github_tag: b.tag.filter(|t| !t.trim().is_empty()),
+        github_link_id: None,
+    };
+    let job = jobs::enqueue_build_import(&state, params.clone(), Some(&s.admin_id)).await?;
+    state
+        .audit(
+            s.actor(),
+            "github.import",
+            Some(&format!("{game_id}@{}", params.version)),
+            json!({ "repo": b.repo, "assetId": b.asset_id, "job": job.id }),
+            ip.to_opt_string(),
+        )
+        .await;
+    Ok((StatusCode::ACCEPTED, axum::Json(json!({ "job": job }))).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LinkQuery {
+    #[serde(default)]
+    game_id: Option<String>,
+}
+
+pub(crate) async fn list_links(
+    State(state): State<AppState>,
+    _s: AdminSession,
+    QueryParams(q): QueryParams<LinkQuery>,
+) -> AppResult<Response> {
+    let rows: Vec<LinkRow> =
+        sqlx::query_as(&format!("SELECT {LINK_COLS} FROM github_links WHERE (?1 IS NULL OR game_id = ?1) ORDER BY game_id, created_at"))
+            .bind(q.game_id)
+            .fetch_all(&state.db)
+            .await?;
+    Ok(
+        axum::Json(json!({ "items": rows.into_iter().map(LinkDto::from).collect::<Vec<_>>() }))
+            .into_response(),
+    )
+}
+
+async fn get_link(state: &AppState, id: &str) -> AppResult<LinkRow> {
+    sqlx::query_as::<_, LinkRow>(&format!(
+        "SELECT {LINK_COLS} FROM github_links WHERE id = ?"
+    ))
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::not_found("Verknüpfung nicht gefunden"))
+}
+
+fn check_pattern(p: &str) -> AppResult<()> {
+    if p.trim().is_empty() || p.len() > 200 {
+        return Err(AppError::validation(
+            "Asset-Muster fehlt (z. B. `*-windows.zip`)",
+        ));
+    }
+    Ok(())
+}
+
+fn check_platform(p: &str) -> AppResult<()> {
+    if vibe_source_protocol::platform::is_known_platform(p) {
+        Ok(())
+    } else {
+        Err(AppError::validation(format!("Unbekannte Plattform `{p}`")))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateLink {
+    game_id: String,
+    repo: String,
+    asset_pattern: String,
+    platform: String,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default = "yes")]
+    auto_import: bool,
+    #[serde(default)]
+    prereleases_as_beta: bool,
+    #[serde(default = "yes")]
+    publish: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+pub(crate) async fn create_link(
+    State(state): State<AppState>,
+    s: AdminSession,
+    ip: ClientIp,
+    JsonBody(b): JsonBody<CreateLink>,
+) -> AppResult<Response> {
+    get_game_row(&state, &b.game_id).await?;
+    let repo = b.repo.trim().to_string();
+    github::validate_repo(&repo)?;
+    check_pattern(&b.asset_pattern)?;
+    check_platform(&b.platform)?;
+    let channel = b
+        .channel
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "stable".into());
+    let id = util::new_id();
+    sqlx::query(
+        "INSERT INTO github_links (id, game_id, repo, asset_pattern, platform, channel, auto_import, prereleases_as_beta, publish, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&b.game_id)
+    .bind(&repo)
+    .bind(b.asset_pattern.trim())
+    .bind(&b.platform)
+    .bind(&channel)
+    .bind(b.auto_import)
+    .bind(b.prereleases_as_beta)
+    .bind(b.publish)
+    .bind(util::now())
+    .execute(&state.db)
+    .await?;
+    state
+        .audit(
+            s.actor(),
+            "github.link_create",
+            Some(&b.game_id),
+            json!({ "repo": repo, "pattern": b.asset_pattern }),
+            ip.to_opt_string(),
+        )
+        .await;
+    Ok((
+        StatusCode::CREATED,
+        axum::Json(LinkDto::from(get_link(&state, &id).await?)),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PatchLink {
+    repo: Option<String>,
+    asset_pattern: Option<String>,
+    platform: Option<String>,
+    channel: Option<String>,
+    auto_import: Option<bool>,
+    prereleases_as_beta: Option<bool>,
+    publish: Option<bool>,
+}
+
+pub(crate) async fn patch_link(
+    State(state): State<AppState>,
+    s: AdminSession,
+    PathParams(id): PathParams<String>,
+    JsonBody(p): JsonBody<PatchLink>,
+) -> AppResult<Response> {
+    let mut l = get_link(&state, &id).await?;
+    let mut reset_etag = false;
+    if let Some(r) = p.repo {
+        let r = r.trim().to_string();
+        github::validate_repo(&r)?;
+        reset_etag = r != l.repo;
+        l.repo = r;
+    }
+    if let Some(a) = p.asset_pattern {
+        check_pattern(&a)?;
+        reset_etag = true;
+        l.asset_pattern = a.trim().to_string();
+    }
+    if let Some(pl) = p.platform {
+        check_platform(&pl)?;
+        l.platform = pl;
+    }
+    if let Some(c) = p.channel {
+        let c = c.trim().to_string();
+        if c.is_empty() {
+            return Err(AppError::validation("Kanal fehlt"));
+        }
+        l.channel = c;
+    }
+    if let Some(v) = p.auto_import {
+        l.auto_import = v;
+    }
+    if let Some(v) = p.prereleases_as_beta {
+        reset_etag |= v != l.prereleases_as_beta;
+        l.prereleases_as_beta = v;
+    }
+    if let Some(v) = p.publish {
+        l.publish = v;
+    }
+    if reset_etag {
+        l.etag = None;
+    }
+    sqlx::query(
+        "UPDATE github_links SET repo = ?, asset_pattern = ?, platform = ?, channel = ?, auto_import = ?, prereleases_as_beta = ?, publish = ?, etag = ? WHERE id = ?",
+    )
+    .bind(&l.repo)
+    .bind(&l.asset_pattern)
+    .bind(&l.platform)
+    .bind(&l.channel)
+    .bind(l.auto_import)
+    .bind(l.prereleases_as_beta)
+    .bind(l.publish)
+    .bind(&l.etag)
+    .bind(&id)
+    .execute(&state.db)
+    .await?;
+    state
+        .audit(
+            s.actor(),
+            "github.link_update",
+            Some(&l.game_id),
+            json!({ "id": id }),
+            None,
+        )
+        .await;
+    Ok(axum::Json(LinkDto::from(get_link(&state, &id).await?)).into_response())
+}
+
+pub(crate) async fn delete_link(
+    State(state): State<AppState>,
+    s: AdminSession,
+    PathParams(id): PathParams<String>,
+) -> AppResult<StatusCode> {
+    let l = get_link(&state, &id).await?;
+    sqlx::query("DELETE FROM github_links WHERE id = ?")
+        .bind(&id)
+        .execute(&state.db)
+        .await?;
+    state
+        .audit(
+            s.actor(),
+            "github.link_delete",
+            Some(&l.game_id),
+            json!({ "repo": l.repo }),
+            None,
+        )
+        .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn poll_link(
+    State(state): State<AppState>,
+    s: AdminSession,
+    PathParams(id): PathParams<String>,
+) -> AppResult<Response> {
+    let l = get_link(&state, &id).await?;
+    let res = github::poll_link(&state, &l, false).await;
+    state
+        .audit(
+            s.actor(),
+            "github.poll",
+            Some(&l.game_id),
+            json!({ "repo": l.repo }),
+            None,
+        )
+        .await;
+    let jobs = res?;
+    Ok(
+        axum::Json(json!({ "link": LinkDto::from(get_link(&state, &id).await?), "jobs": jobs }))
+            .into_response(),
+    )
+}

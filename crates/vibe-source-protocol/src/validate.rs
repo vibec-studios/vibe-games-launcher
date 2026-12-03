@@ -24,7 +24,10 @@ struct Collector(Vec<ValidationIssue>);
 
 impl Collector {
     fn push(&mut self, path: impl Into<String>, message: impl Into<String>) {
-        self.0.push(ValidationIssue { path: path.into(), message: message.into() });
+        self.0.push(ValidationIssue {
+            path: path.into(),
+            message: message.into(),
+        });
     }
     fn finish(self) -> Result<(), ValidationError> {
         if self.0.is_empty() {
@@ -39,8 +42,13 @@ impl Collector {
 pub fn is_valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
-        && id.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+        && id
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
 }
 
 /// Gültige Versionskennung: 1–64 Zeichen `[A-Za-z0-9._+-]`, beginnt mit Buchstabe/Ziffer.
@@ -48,12 +56,15 @@ pub fn is_valid_version(v: &str) -> bool {
     !v.is_empty()
         && v.len() <= 64
         && v.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
-        && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
 }
 
 /// 64 Hex-Zeichen, klein.
 pub fn is_sha256_hex(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 impl SourceIndex {
@@ -136,7 +147,10 @@ impl Build {
 
 fn validate_build(c: &mut Collector, bp: &str, b: &Build) {
     if !is_known_platform(&b.platform) {
-        c.push(format!("{bp}.platform"), format!("unbekannte Plattform `{}`", b.platform));
+        c.push(
+            format!("{bp}.platform"),
+            format!("unbekannte Plattform `{}`", b.platform),
+        );
     }
     if b.files.is_empty() && b.archive.is_none() {
         c.push(bp.to_string(), "weder `files` noch `archive`");
@@ -153,7 +167,10 @@ fn validate_build(c: &mut Collector, bp: &str, b: &Build) {
             c.push(format!("{fp}.path"), "doppelt (ohne Groß-/Kleinschreibung)");
         }
         if !is_sha256_hex(&f.sha256) {
-            c.push(format!("{fp}.sha256"), "kein SHA-256 (64 Hex-Zeichen klein)");
+            c.push(
+                format!("{fp}.sha256"),
+                "kein SHA-256 (64 Hex-Zeichen klein)",
+            );
         }
         total = total.saturating_add(f.size);
     }
@@ -166,16 +183,25 @@ fn validate_build(c: &mut Collector, bp: &str, b: &Build) {
             }
             prefix.push_str(seg);
             if paths.contains(&prefix) {
-                c.push(format!("{bp}.files"), format!("`{prefix}` ist Datei und Ordner zugleich"));
+                c.push(
+                    format!("{bp}.files"),
+                    format!("`{prefix}` ist Datei und Ordner zugleich"),
+                );
             }
         }
     }
     if !b.files.is_empty() && total != b.size {
-        c.push(format!("{bp}.size"), format!("Summe der Dateien ist {total}, angegeben {}", b.size));
+        c.push(
+            format!("{bp}.size"),
+            format!("Summe der Dateien ist {total}, angegeben {}", b.size),
+        );
     }
     if let Some(a) = &b.archive {
         if !is_sha256_hex(&a.sha256) {
-            c.push(format!("{bp}.archive.sha256"), "kein SHA-256 (64 Hex-Zeichen klein)");
+            c.push(
+                format!("{bp}.archive.sha256"),
+                "kein SHA-256 (64 Hex-Zeichen klein)",
+            );
         }
         if a.url.trim().is_empty() {
             c.push(format!("{bp}.archive.url"), "fehlt");
@@ -193,7 +219,10 @@ fn validate_build(c: &mut Collector, bp: &str, b: &Build) {
         Err(e) => c.push(format!("{bp}.launch.executable"), e.to_string()),
         Ok(_) => {
             if !b.files.is_empty() && !paths.contains(&b.launch.executable.to_lowercase()) {
-                c.push(format!("{bp}.launch.executable"), "nicht in `files` enthalten");
+                c.push(
+                    format!("{bp}.launch.executable"),
+                    "nicht in `files` enthalten",
+                );
             }
         }
     }
@@ -206,7 +235,10 @@ fn validate_build(c: &mut Collector, bp: &str, b: &Build) {
     }
     for k in b.launch.env.keys() {
         if k.is_empty() || k.contains('=') || k.contains('\0') {
-            c.push(format!("{bp}.launch.env"), format!("ungültiger Variablenname `{k}`"));
+            c.push(
+                format!("{bp}.launch.env"),
+                format!("ungültiger Variablenname `{k}`"),
+            );
         }
     }
 }
@@ -225,11 +257,26 @@ mod tests {
             platform: "windows-x86_64".into(),
             size: 30,
             files: vec![
-                FileEntry { path: "Salzwind.exe".into(), size: 10, sha256: sha('a'), url: None, executable: false },
-                FileEntry { path: "data/Salzwind.pck".into(), size: 20, sha256: sha('b'), url: None, executable: false },
+                FileEntry {
+                    path: "Salzwind.exe".into(),
+                    size: 10,
+                    sha256: sha('a'),
+                    url: None,
+                    executable: false,
+                },
+                FileEntry {
+                    path: "data/Salzwind.pck".into(),
+                    size: 20,
+                    sha256: sha('b'),
+                    url: None,
+                    executable: false,
+                },
             ],
             archive: None,
-            launch: LaunchConfig { executable: "Salzwind.exe".into(), ..Default::default() },
+            launch: LaunchConfig {
+                executable: "Salzwind.exe".into(),
+                ..Default::default()
+            },
         }
     }
 
@@ -267,7 +314,13 @@ mod tests {
     #[test]
     fn file_and_dir_collision() {
         let mut b = build();
-        b.files.push(FileEntry { path: "Salzwind.exe/x".into(), size: 0, sha256: sha('c'), url: None, executable: false });
+        b.files.push(FileEntry {
+            path: "Salzwind.exe/x".into(),
+            size: 0,
+            sha256: sha('c'),
+            url: None,
+            executable: false,
+        });
         assert!(b.validate().is_err());
     }
 

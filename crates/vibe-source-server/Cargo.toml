@@ -1,0 +1,22 @@
+[package]
+name = "vibe-source-server"
+description = "Mini source server for the Vibe Games Launcher (catalog, files, admin UI, GitHub import, access keys)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Admin-UI (admin-ui/dist) in die Binary einbetten – vorher `pnpm build` in admin-ui/ ausführen.
+embed-admin-ui = ["dep:rust-embed"]
+
+[dependencies]
+vibe-source-host.workspace = true
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+rust-embed = { version = "8", optional = true }

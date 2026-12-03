@@ -134,8 +134,13 @@ pub const AUDIENCE_GAME: &str = "henny-mp";
 pub fn is_valid_username(name: &str) -> bool {
     let len = name.chars().count();
     (3..=24).contains(&len)
-        && name.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        && name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
 /// Grobe E-Mail-Prüfung (ein `@`, nicht-leerer lokaler Teil, Domain mit Punkt, max. 254 Zeichen).

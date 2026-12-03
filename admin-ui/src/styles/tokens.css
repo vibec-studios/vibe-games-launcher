@@ -1,0 +1,141 @@
+/*
+ * Design-Tokens der Admin-UI – gemeinsam mit dem Launcher:
+ * Akzent #0e7c86 (hell) / #3fb8c2 (dunkel), neutrale Grautöne, Schrift Inter, Radius 10px.
+ * Hell/Dunkel: System-Standard, manuell über <html data-theme="light|dark">.
+ */
+
+:root {
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.625rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --radius-pill: 999px;
+
+  --sidebar-width: 240px;
+  --content-max: 1120px;
+  --control-height: 36px;
+
+  --transition: 120ms ease;
+
+  /* Hell */
+  --accent: #0e7c86;
+  --accent-hover: #0b6a73;
+  --accent-contrast: #ffffff;
+  --accent-soft: #e6f3f4;
+  --accent-text: #0b6a73;
+
+  --bg: #ffffff;
+  --bg-subtle: #f7f8f9;
+  --bg-muted: #eff1f3;
+  --surface: #ffffff;
+  --overlay: rgba(17, 19, 21, 0.4);
+
+  --border: #e3e6ea;
+  --border-strong: #cdd2d8;
+
+  --text: #15181b;
+  --text-muted: #5c646d;
+  --text-faint: #8a929b;
+
+  --danger: #c0392b;
+  --danger-hover: #a93226;
+  --danger-soft: #fbeeec;
+  --warning: #9a6700;
+  --warning-soft: #fbf3e0;
+  --success: #1f7a45;
+  --success-soft: #e8f4ec;
+  --info: #2f5fb3;
+  --info-soft: #ebf1fb;
+
+  --focus-ring: 0 0 0 3px rgba(14, 124, 134, 0.25);
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --accent: #3fb8c2;
+    --accent-hover: #5cc6cf;
+    --accent-contrast: #06282b;
+    --accent-soft: #12302f;
+    --accent-text: #6fcbd3;
+
+    --bg: #111315;
+    --bg-subtle: #16191c;
+    --bg-muted: #1d2125;
+    --surface: #16191c;
+    --overlay: rgba(0, 0, 0, 0.6);
+
+    --border: #2a2f35;
+    --border-strong: #3a4148;
+
+    --text: #e7e9ec;
+    --text-muted: #a0a8b0;
+    --text-faint: #6f7881;
+
+    --danger: #ef7268;
+    --danger-hover: #f4897f;
+    --danger-soft: #35201e;
+    --warning: #e0a63c;
+    --warning-soft: #33291a;
+    --success: #4fc27f;
+    --success-soft: #19301f;
+    --info: #7ea6ee;
+    --info-soft: #1b2638;
+
+    --focus-ring: 0 0 0 3px rgba(63, 184, 194, 0.3);
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --accent: #3fb8c2;
+  --accent-hover: #5cc6cf;
+  --accent-contrast: #06282b;
+  --accent-soft: #12302f;
+  --accent-text: #6fcbd3;
+
+  --bg: #111315;
+  --bg-subtle: #16191c;
+  --bg-muted: #1d2125;
+  --surface: #16191c;
+  --overlay: rgba(0, 0, 0, 0.6);
+
+  --border: #2a2f35;
+  --border-strong: #3a4148;
+
+  --text: #e7e9ec;
+  --text-muted: #a0a8b0;
+  --text-faint: #6f7881;
+
+  --danger: #ef7268;
+  --danger-hover: #f4897f;
+  --danger-soft: #35201e;
+  --warning: #e0a63c;
+  --warning-soft: #33291a;
+  --success: #4fc27f;
+  --success-soft: #19301f;
+  --info: #7ea6ee;
+  --info-soft: #1b2638;
+
+  --focus-ring: 0 0 0 3px rgba(63, 184, 194, 0.3);
+
+  color-scheme: dark;
+}

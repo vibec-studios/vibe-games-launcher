@@ -27,7 +27,9 @@ pub use catalog::*;
 pub use paths::{join_safe, safe_relative_path, PathError};
 pub use platform::{current_platform, platform_matches, Platform};
 pub use urls::{normalize_base_url, resolve_url, same_origin, UrlError};
-pub use validate::{is_sha256_hex, is_valid_id, is_valid_version, ValidationError, ValidationIssue};
+pub use validate::{
+    is_sha256_hex, is_valid_id, is_valid_version, ValidationError, ValidationIssue,
+};
 
 /// Aktuelle Protokollversion. Clients akzeptieren Dokumente mit `protocol <= PROTOCOL_VERSION`
 /// und ignorieren unbekannte Felder; Server erhöhen die Version nur bei inkompatiblen Änderungen.
@@ -64,7 +66,12 @@ pub struct ApiErrorBody {
 
 impl ApiError {
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self { error: ApiErrorBody { code: code.into(), message: message.into() } }
+        Self {
+            error: ApiErrorBody {
+                code: code.into(),
+                message: message.into(),
+            },
+        }
     }
 }
 

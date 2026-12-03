@@ -208,8 +208,12 @@ impl GameManifest {
         if channel == "stable" {
             return stable;
         }
-        let pos_stable = stable.and_then(|s| self.versions.iter().position(|v| v.version == s.version));
-        let pos_chan = self.versions.iter().position(|v| v.channel.as_str() == channel);
+        let pos_stable =
+            stable.and_then(|s| self.versions.iter().position(|v| v.version == s.version));
+        let pos_chan = self
+            .versions
+            .iter()
+            .position(|v| v.channel.as_str() == channel);
         match (pos_chan, pos_stable) {
             (Some(c), Some(s)) if c < s => self.versions.get(c),
             (Some(c), None) => self.versions.get(c),
@@ -307,7 +311,11 @@ impl GameVersion {
         self.builds
             .iter()
             .find(|b| b.platform == platform)
-            .or_else(|| self.builds.iter().find(|b| crate::platform_matches(&b.platform, platform)))
+            .or_else(|| {
+                self.builds
+                    .iter()
+                    .find(|b| crate::platform_matches(&b.platform, platform))
+            })
     }
 }
 
@@ -351,7 +359,9 @@ pub struct FileEntry {
 impl FileEntry {
     /// Download-URL (relativ oder absolut).
     pub fn download_url(&self) -> String {
-        self.url.clone().unwrap_or_else(|| crate::blob_path(&self.sha256))
+        self.url
+            .clone()
+            .unwrap_or_else(|| crate::blob_path(&self.sha256))
     }
 }
 
@@ -401,12 +411,23 @@ mod tests {
     use super::*;
 
     fn version(v: &str, ch: Channel) -> GameVersion {
-        GameVersion { version: v.into(), title: None, released_at: None, channel: ch, changelog: None, builds: vec![] }
+        GameVersion {
+            version: v.into(),
+            title: None,
+            released_at: None,
+            channel: ch,
+            changelog: None,
+            builds: vec![],
+        }
     }
 
     #[test]
     fn channel_roundtrip() {
-        for (c, s) in [(Channel::Stable, "\"stable\""), (Channel::Beta, "\"beta\""), (Channel::Other("nightly".into()), "\"nightly\"")] {
+        for (c, s) in [
+            (Channel::Stable, "\"stable\""),
+            (Channel::Beta, "\"beta\""),
+            (Channel::Other("nightly".into()), "\"nightly\""),
+        ] {
             assert_eq!(serde_json::to_string(&c).unwrap(), s);
             assert_eq!(serde_json::from_str::<Channel>(s).unwrap(), c);
         }
@@ -431,7 +452,11 @@ mod tests {
             links: vec![],
             latest: Some("1.0.0".into()),
             updated_at: None,
-            versions: vec![version("1.1.0-beta", Channel::Beta), version("1.0.0", Channel::Stable), version("0.9.0", Channel::Stable)],
+            versions: vec![
+                version("1.1.0-beta", Channel::Beta),
+                version("1.0.0", Channel::Stable),
+                version("0.9.0", Channel::Stable),
+            ],
         };
         assert_eq!(m.target_version("stable").unwrap().version, "1.0.0");
         assert_eq!(m.target_version("beta").unwrap().version, "1.1.0-beta");

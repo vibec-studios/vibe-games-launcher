@@ -1,0 +1,47 @@
+[package]
+name = "vibe-source-host"
+description = "Complete Vibe Games source (catalog, files, admin API, GitHub import) as a reusable axum library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vibe-source-protocol.workspace = true
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+http = "1"
+futures-util = "0.3"
+bytes = "1"
+async-trait = "0.1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "derive"] }
+object_store = { version = "0.12", features = ["aws"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+rand = "0.8"
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+base64 = "0.22"
+argon2 = "0.5"
+totp-rs = { version = "5", features = ["qr", "gen_secret", "otpauth"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "http2"] }
+zip = { version = "2", default-features = false, features = ["deflate", "deflate64"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+url = "2"
+thiserror = "2"
+tracing = "0.1"
+mime_guess = "2"
+percent-encoding = "2"
+
+[dev-dependencies]
+tempfile = "3"
+http-body-util = "0.1"
+zip = { version = "2", default-features = false, features = ["deflate"] }

@@ -1,0 +1,11 @@
+# Nur das Nötigste in den Build-Kontext
+target
+**/node_modules
+admin-ui/dist
+apps
+.e2e
+data
+.git
+.env
+.env.*
+*.log

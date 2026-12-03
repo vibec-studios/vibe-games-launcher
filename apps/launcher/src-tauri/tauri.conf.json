@@ -1,0 +1,97 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Vibe Games",
+  "mainBinaryName": "vibe-games",
+  "version": "../package.json",
+  "identifier": "eu.vibecraft.games",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://127.0.0.1:1430",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Vibe Games",
+        "width": 1240,
+        "height": 800,
+        "minWidth": 1000,
+        "minHeight": 640,
+        "center": true,
+        "dragDropEnabled": false,
+        "zoomHotkeysEnabled": false
+      }
+    ],
+    "withGlobalTauri": false,
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: vgmedia: http://vgmedia.localhost",
+        "media-src": "'self' vgmedia: http://vgmedia.localhost",
+        "font-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'"
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self' http://127.0.0.1:1430",
+        "style-src": "'self' 'unsafe-inline' http://127.0.0.1:1430",
+        "img-src": "'self' data: vgmedia: http://vgmedia.localhost http://127.0.0.1:1430",
+        "media-src": "'self' vgmedia: http://vgmedia.localhost",
+        "font-src": "'self' http://127.0.0.1:1430",
+        "connect-src": "ipc: http://ipc.localhost ws://127.0.0.1:1430 http://127.0.0.1:1430",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "frame-src": "'none'"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"],
+      "freezePrototype": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "deb", "appimage", "dmg", "app"],
+    "publisher": "Vibe Craft Studios",
+    "copyright": "© Vibe Craft Studios",
+    "category": "Game",
+    "shortDescription": "Spiele-Launcher",
+    "longDescription": "Vibe Games – installiert, aktualisiert und startet Spiele aus Vibe-Games-Sources.",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/vibec-studios/vibe-games-launcher",
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["German", "English"],
+        "displayLanguageSelector": false
+      },
+      "wix": {
+        "language": ["de-DE", "en-US"]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRDQTFEMzIyREUzMUI1NTUKUldSVnRUSGVJdE9oVEozWnU0ZGZqOVJ4NWthWUJGWEI4SjY4Q0VDOE42MlpFaHZyL0V2K25RU2MK",
+      "endpoints": [
+        "https://github.com/vibec-studios/vibe-games-launcher/releases/latest/download/latest.json"
+      ],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}
