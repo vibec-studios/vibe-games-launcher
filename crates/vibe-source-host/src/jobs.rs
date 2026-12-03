@@ -1,5 +1,6 @@
 //! Hintergrund-Jobs: Build-Import aus Upload, URL oder GitHub-Release (Download → Prüfen → Entpacken →
-//! Blob-Speicher → Datenbank) mit Fortschrittsanzeige.
+//! Blob-Speicher → Datenbank) mit Fortschrittsanzeige. Releases mit `manifest.json` werden als
+//! Einzeldateien importiert (siehe [`crate::release_manifest`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -32,6 +33,30 @@ pub enum BuildSource {
     /// Release-Asset aus GitHub (`owner/name`).
     #[serde(rename_all = "camelCase")]
     Github { repo: String, asset_id: u64 },
+    /// GitHub-Release mit Release-Manifest: `manifest.json` bestimmt Dateiliste und Startkonfiguration,
+    /// jede Datei kommt als eigenes Release-Asset. Dateien, deren SHA-256 schon im Blob-Speicher liegt,
+    /// werden nicht erneut geladen.
+    #[serde(rename_all = "camelCase")]
+    GithubManifest {
+        repo: String,
+        release_id: u64,
+        manifest_asset_id: u64,
+    },
+}
+
+impl BuildSource {
+    /// Repo und (Manifest-)Asset-ID bei GitHub-Quellen (für `github_imports`).
+    pub fn github_origin(&self) -> Option<(&str, u64)> {
+        match self {
+            BuildSource::Github { repo, asset_id } => Some((repo, *asset_id)),
+            BuildSource::GithubManifest {
+                repo,
+                manifest_asset_id,
+                ..
+            } => Some((repo, *manifest_asset_id)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -287,7 +312,7 @@ async fn validate_params(state: &AppState, p: &BuildImportParams) -> AppResult<(
                 return Err(AppError::validation("Nur HTTPS-URLs sind erlaubt"));
             }
         }
-        BuildSource::Github { repo, .. } => {
+        BuildSource::Github { repo, .. } | BuildSource::GithubManifest { repo, .. } => {
             crate::github::validate_repo(repo)?;
         }
     }
@@ -410,6 +435,21 @@ pub(crate) async fn download_response(
     label: &str,
 ) -> AppResult<(u64, String)> {
     let total = resp.content_length();
+    let message = format!("{label} wird heruntergeladen …");
+    download_with(resp, dest, max_bytes, |done| {
+        progress.report("download", &message, done, total, false)
+    })
+    .await
+}
+
+/// Wie [`download_response`], meldet den Fortschritt (geladene Bytes dieser Datei) aber an `on_progress`.
+pub(crate) async fn download_with(
+    resp: reqwest::Response,
+    dest: &Path,
+    max_bytes: u64,
+    mut on_progress: impl FnMut(u64),
+) -> AppResult<(u64, String)> {
+    let total = resp.content_length();
     if let Some(t) = total {
         if t > max_bytes {
             return Err(AppError::too_large(format!(
@@ -435,13 +475,7 @@ pub(crate) async fn download_response(
         }
         hasher.update(&chunk);
         file.write_all(&chunk).await?;
-        progress.report(
-            "download",
-            &format!("{label} wird heruntergeladen …"),
-            done,
-            total,
-            false,
-        );
+        on_progress(done);
     }
     file.flush().await?;
     file.sync_all().await?;
@@ -577,6 +611,9 @@ async fn obtain_file(
                 consumed_upload: None,
             })
         }
+        BuildSource::GithubManifest { .. } => Err(AppError::internal(
+            "Manifest-Import läuft nicht über obtain_file",
+        )),
     }
 }
 
@@ -611,6 +648,51 @@ async fn run_build_import(
     progress: &Progress,
 ) -> AppResult<Value> {
     tokio::fs::create_dir_all(work).await?;
+    if let BuildSource::GithubManifest {
+        repo,
+        release_id,
+        manifest_asset_id,
+    } = &p.source
+    {
+        let imported = crate::release_manifest::import_build(
+            state,
+            p,
+            repo,
+            *release_id,
+            *manifest_asset_id,
+            work,
+            progress,
+        )
+        .await?;
+        let build = &imported.build;
+        progress.report(
+            "store",
+            "Speichere in der Datenbank …",
+            build.size,
+            Some(build.size),
+            true,
+        );
+        let (build_id, version_id) = save_build(state, p, build, &imported.origin).await?;
+        tracing::debug!(
+            job = job_id,
+            files = build.files.len(),
+            downloaded = imported.downloaded_files,
+            "Build aus Release-Manifest gespeichert"
+        );
+        return Ok(json!({
+            "buildId": build_id,
+            "versionId": version_id,
+            "version": p.version,
+            "platform": p.platform,
+            "fileCount": build.files.len(),
+            "size": build.size,
+            "launchSuggested": false,
+            "executable": build.launch.executable,
+            "downloadedFiles": imported.downloaded_files,
+            "downloadedBytes": imported.downloaded_bytes,
+            "reusedFiles": imported.reused_files,
+        }));
+    }
     let obtained = obtain_file(state, p, work, progress).await?;
     let is_zip = match p.format {
         BuildFormat::Zip => true,
@@ -800,13 +882,13 @@ async fn save_build(
                 .as_deref()
                 .and_then(util::parse_time)
                 .map(util::fmt_time);
-            let origin_v = p.github_tag.as_ref().map(|t| {
-                if let BuildSource::Github { repo, .. } = &p.source {
-                    format!("github:{repo}@{t}")
-                } else {
-                    t.clone()
-                }
-            });
+            let origin_v = p
+                .github_tag
+                .as_ref()
+                .map(|t| match p.source.github_origin() {
+                    Some((repo, _)) => format!("github:{repo}@{t}"),
+                    None => t.clone(),
+                });
             let r = sqlx::query(
                 "INSERT INTO versions (game_id, version, title, channel, changelog, released_at, published, origin, created_at, updated_at) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -873,7 +955,7 @@ async fn save_build(
         .bind(&p.game_id)
         .execute(&mut *tx)
         .await?;
-    if let (Some(tag), BuildSource::Github { repo, asset_id }) = (&p.github_tag, &p.source) {
+    if let (Some(tag), Some((repo, asset_id))) = (&p.github_tag, p.source.github_origin()) {
         sqlx::query(
             "INSERT OR REPLACE INTO github_imports (game_id, repo, tag, platform, asset_id, version, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
@@ -881,7 +963,7 @@ async fn save_build(
         .bind(repo.to_lowercase())
         .bind(tag)
         .bind(&p.platform)
-        .bind(*asset_id as i64)
+        .bind(asset_id as i64)
         .bind(&p.version)
         .bind(&now)
         .execute(&mut *tx)

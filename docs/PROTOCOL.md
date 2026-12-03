@@ -259,3 +259,42 @@ unterstützen (nginx, Caddy, GitHub Pages, S3 tun das).
 | Protokoll | Stand | Änderungen |
 |---|---|---|
 | 1 | 2026-12 | erste Version |
+| 1 | 2026-12 | §9 Release-Manifest für GitHub-Releases (optionale Konvention, kein Protokollwechsel) |
+
+## 9. Release-Manifest für GitHub-Releases (optional)
+
+Keine Pflicht des Protokolls, sondern eine Konvention zwischen Spiel-Teams und Sources, die Builds aus
+GitHub-Releases importieren (`vibe-source-host` unterstützt sie). Ein Release enthält:
+
+- jede Spieldatei als eigenes Asset (GitHub-Asset-Namen enthalten kein `/`: Dateien in Unterordnern werden
+  als `ordner.datei`, `ordner_datei` oder nur `datei` hochgeladen, z. B. `patches/hotfix1.pck` →
+  `patches.hotfix1.pck`),
+- ein Asset `manifest.json` (max. 1 MB),
+- optional zusätzlich ein ZIP mit allen Dateien (für manuelle Downloads).
+
+```json
+{
+  "id": "salzwind",
+  "title": "Salzwind – Die Insel Möwenfels",
+  "version": "0.4.0",
+  "engine": "4.7.2-stable (official)",
+  "builds": [
+    {
+      "platform": "windows-x86_64",
+      "size": 198408924,
+      "files": [
+        { "path": "Salzwind.exe", "size": 109268480, "sha256": "d34d36f3…" },
+        { "path": "Salzwind.pck", "size": 6315528, "sha256": "2848938b…" }
+      ],
+      "launch": { "executable": "Salzwind.exe", "args": [], "workingDir": ".", "env": {} }
+    }
+  ]
+}
+```
+
+- `builds[]` hat dieselbe Form wie ein Build in §3 (nur Dateiliste; `url` und `archive` werden ignoriert, die
+  Source liefert die Dateien selbst unter `files/<sha256>` aus). Es gelten dieselben Pfad- und Prüfregeln.
+- `version` SOLL dem Release-Tag ohne führendes `v` entsprechen (`vibe-source-host` lehnt Abweichungen ab).
+- `id`, `title`, `engine` sind informativ.
+- Builds SOLLEN deterministisch sein: Gleicher Inhalt ergibt denselben SHA-256, dann lädt eine Source bei
+  einem Update nur geänderte Dateien – und der Launcher ebenso.

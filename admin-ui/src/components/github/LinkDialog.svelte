@@ -4,7 +4,7 @@
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
   import PlatformSelect from "../PlatformSelect.svelte";
-  import { api, errorMessage, type GithubLink } from "../../lib/api";
+  import { api, errorMessage, type GithubImportMode, type GithubLink } from "../../lib/api";
   import { normalizeRepo, REPO_PATTERN } from "../../lib/format";
 
   let {
@@ -30,6 +30,7 @@
   let autoImport = $state(true);
   let prereleasesAsBeta = $state(false);
   let publish = $state(true);
+  let mode = $state<GithubImportMode>("asset");
   let saving = $state(false);
   let error = $state<string | null>(null);
 
@@ -45,6 +46,7 @@
       autoImport = link?.autoImport ?? true;
       prereleasesAsBeta = link?.prereleasesAsBeta ?? false;
       publish = link?.publish ?? true;
+      mode = link?.mode ?? "asset";
       error = null;
     }
     wasOpen = open;
@@ -53,6 +55,13 @@
   const normalized = $derived(normalizeRepo(repo));
   const repoError = $derived(repo && !REPO_PATTERN.test(normalized) ? "Format: owner/name" : null);
   const channel = $derived(channelChoice === "custom" ? customChannel.trim() : channelChoice);
+  function setMode(m: GithubImportMode) {
+    mode = m;
+    // Im Manifest-Modus wählt das Muster die manifest.json aus.
+    if (m === "manifest" && (!assetPattern.trim() || /\.zip$/i.test(assetPattern.trim()))) assetPattern = "manifest.json";
+    if (m === "asset" && assetPattern.trim().toLowerCase() === "manifest.json") assetPattern = "";
+  }
+
   const canSave = $derived(!!repo && !repoError && !!assetPattern.trim() && !!platform && !!channel && !saving);
 
   async function submit(e: SubmitEvent) {
@@ -68,6 +77,7 @@
       autoImport,
       prereleasesAsBeta,
       publish,
+      mode,
     };
     try {
       const saved = link ? await api.github.updateLink(link.id, body) : await api.github.createLink({ gameId, ...body });
@@ -89,12 +99,35 @@
     <Field label="Repository" id="gl-repo" error={repoError}>
       <input id="gl-repo" class="input mono" bind:value={repo} placeholder="owner/name" spellcheck="false" required />
     </Field>
+    <div class="field">
+      <span class="field-label">Importart</span>
+      <div class="segmented" role="group" aria-label="Importart">
+        <button type="button" aria-pressed={mode === "manifest"} onclick={() => setMode("manifest")}>
+          Einzeldateien laut manifest.json
+        </button>
+        <button type="button" aria-pressed={mode === "asset"} onclick={() => setMode("asset")}>Ein Asset (ZIP/Datei)</button>
+      </div>
+      <span class="hint">
+        {mode === "manifest"
+          ? "Das Release enthält jede Spieldatei als eigenes Asset plus eine manifest.json. Bei Updates lädt der Server nur geänderte Dateien."
+          : "Ein Asset pro Release wird geladen; ein ZIP wird entpackt."}
+      </span>
+    </div>
     <Field
-      label="Asset-Muster"
+      label={mode === "manifest" ? "Name der manifest.json" : "Asset-Muster"}
       id="gl-pattern"
-      hint="Dateiname des Release-Assets; * steht für beliebig viele Zeichen, ? für genau eines. Beispiel: *-windows.zip"
+      hint={mode === "manifest"
+        ? "Muster für das Manifest-Asset, normalerweise manifest.json."
+        : "Dateiname des Release-Assets; * steht für beliebig viele Zeichen, ? für genau eines. Beispiel: *-windows.zip"}
     >
-      <input id="gl-pattern" class="input mono" bind:value={assetPattern} placeholder="*-windows.zip" spellcheck="false" required />
+      <input
+        id="gl-pattern"
+        class="input mono"
+        bind:value={assetPattern}
+        placeholder={mode === "manifest" ? "manifest.json" : "*-windows.zip"}
+        spellcheck="false"
+        required
+      />
     </Field>
     <div class="form-grid">
       <Field label="Plattform" id="gl-platform">

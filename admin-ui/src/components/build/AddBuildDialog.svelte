@@ -7,7 +7,18 @@
   import JobProgress from "../JobProgress.svelte";
   import PlatformSelect from "../PlatformSelect.svelte";
   import ReleasePicker from "./ReleasePicker.svelte";
-  import { api, errorMessage, isAbort, type BuildSource, type Job, type Release, type ReleaseAsset, type Version } from "../../lib/api";
+  import ManifestSummary from "../github/ManifestSummary.svelte";
+  import {
+    api,
+    errorMessage,
+    isAbort,
+    type BuildSource,
+    type GithubImportMode,
+    type Job,
+    type Release,
+    type ReleaseAsset,
+    type Version,
+  } from "../../lib/api";
   import { ChunkedUpload, type UploadProgress } from "../../lib/upload";
   import { pollJob, importResult } from "../../lib/jobs";
   import { formatBytes, formatEta, formatPercent, isHttpUrl } from "../../lib/format";
@@ -42,6 +53,8 @@
   let url = $state("");
   let repo = $state("");
   let picked = $state<{ release: Release; asset: ReleaseAsset } | null>(null);
+  let ghMode = $state<GithubImportMode>("asset");
+  let manifestImportable = $state(false);
 
   let phase = $state<Phase>("form");
   let progress = $state<UploadProgress | null>(null);
@@ -76,6 +89,8 @@
     url = "";
     repo = defaultRepo;
     picked = null;
+    ghMode = "asset";
+    manifestImportable = false;
     phase = "form";
     progress = null;
     job = null;
@@ -115,8 +130,12 @@
 
   function onAssetSelected(release: Release, asset: ReleaseAsset) {
     picked = { release, asset };
+    ghMode = release.manifestAssetId !== null && asset.id === release.manifestAssetId ? "manifest" : "asset";
     if (asset.platformGuess) platform = asset.platformGuess;
   }
+
+  const pickedHasManifest = $derived(picked?.release.manifestAssetId != null);
+  const pickedIsManifest = $derived(!!picked && picked.asset.id === picked.release.manifestAssetId);
 
   const canStart = $derived(
     !!version &&
@@ -126,7 +145,7 @@
         ? !!file
         : source === "url"
           ? isHttpUrl(url.trim()) && url.trim().startsWith("https://")
-          : !!picked),
+          : !!picked && (ghMode === "manifest" ? manifestImportable : !pickedIsManifest)),
   );
 
   async function start(e: SubmitEvent) {
@@ -139,7 +158,12 @@
     } else if (source === "url") {
       await startBuild({ type: "url", url: url.trim() });
     } else if (picked) {
-      await startBuild({ type: "github", repo: repo.trim(), assetId: picked.asset.id });
+      const rel = picked.release;
+      if (ghMode === "manifest" && rel.manifestAssetId !== null) {
+        await startBuild({ type: "githubManifest", repo: repo.trim(), releaseId: rel.id, manifestAssetId: rel.manifestAssetId });
+      } else {
+        await startBuild({ type: "github", repo: repo.trim(), assetId: picked.asset.id });
+      }
     }
   }
 
@@ -286,19 +310,42 @@
         </Field>
       {:else}
         <ReleasePicker bind:repo selectedAssetId={picked?.asset.id ?? null} onselect={onAssetSelected} />
+        {#if picked && pickedHasManifest}
+          <div class="segmented" role="group" aria-label="Importart">
+            <button type="button" aria-pressed={ghMode === "manifest"} onclick={() => (ghMode = "manifest")}>
+              Einzeldateien laut manifest.json (empfohlen)
+            </button>
+            {#if !pickedIsManifest}
+              <button type="button" aria-pressed={ghMode === "asset"} onclick={() => (ghMode = "asset")}>
+                Nur <span class="mono">{picked.asset.name}</span>
+              </button>
+            {/if}
+          </div>
+          {#if ghMode === "manifest"}
+            <ManifestSummary
+              repo={repo.trim()}
+              release={picked.release}
+              {platform}
+              version={version?.version ?? ""}
+              bind:importable={manifestImportable}
+            />
+          {/if}
+        {/if}
       {/if}
 
       <div class="form-grid">
         <Field label="Plattform" id="ab-platform">
           <PlatformSelect id="ab-platform" bind:value={platform} />
         </Field>
-        <Field label="Format" id="ab-format">
-          <select id="ab-format" class="select" bind:value={format}>
-            <option value="auto">Automatisch erkennen</option>
-            <option value="zip">ZIP-Archiv entpacken</option>
-            <option value="file">Einzeldatei (nicht entpacken)</option>
-          </select>
-        </Field>
+        {#if !(source === "github" && ghMode === "manifest" && pickedHasManifest)}
+          <Field label="Format" id="ab-format">
+            <select id="ab-format" class="select" bind:value={format}>
+              <option value="auto">Automatisch erkennen</option>
+              <option value="zip">ZIP-Archiv entpacken</option>
+              <option value="file">Einzeldatei (nicht entpacken)</option>
+            </select>
+          </Field>
+        {/if}
       </div>
 
       {#if platformTaken}

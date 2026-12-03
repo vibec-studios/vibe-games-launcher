@@ -23,7 +23,7 @@ use crate::jobs::{self, BuildImportParams, BuildSource, JobDto, NewVersion};
 use crate::state::AppState;
 use crate::util;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GhAsset {
     pub id: u64,
     pub name: String,
@@ -201,6 +201,19 @@ impl GithubClient {
         Ok(ReleasesResult::Releases { items, etag })
     }
 
+    /// Ein einzelnes Release samt Asset-Liste.
+    pub async fn release(&self, repo: &str, id: u64) -> AppResult<GhRelease> {
+        validate_repo(repo)?;
+        let req = self.request(
+            self.url(&format!("repos/{repo}/releases/{id}"))?,
+            "application/vnd.github+json",
+        );
+        let resp = Self::check(req.send().await.map_err(Self::net_err)?, "Release").await?;
+        resp.json()
+            .await
+            .map_err(|e| AppError::upstream("github_error", format!("Antwort unverständlich: {e}")))
+    }
+
     /// Metadaten eines Assets (Name, Größe, Digest).
     pub async fn asset(&self, repo: &str, id: u64) -> AppResult<GhAsset> {
         validate_repo(repo)?;
@@ -285,10 +298,35 @@ pub struct LinkRow {
     pub last_error: Option<String>,
     pub last_imported_tag: Option<String>,
     pub created_at: String,
+    /// `asset` (ein Asset als ZIP/Datei) oder `manifest` (Einzeldateien laut `manifest.json`).
+    pub mode: String,
 }
 
 pub const LINK_COLS: &str = "id, game_id, repo, asset_pattern, platform, channel, auto_import, prereleases_as_beta, publish, \
-     etag, last_poll_at, last_poll_status, last_error, last_imported_tag, created_at";
+     etag, last_poll_at, last_poll_status, last_error, last_imported_tag, created_at, mode";
+
+/// Import-Art einer Verknüpfung: ein Asset (ZIP/Einzeldatei).
+pub const LINK_MODE_ASSET: &str = "asset";
+/// Import-Art einer Verknüpfung: Einzeldateien laut Release-Manifest (`manifest.json`).
+pub const LINK_MODE_MANIFEST: &str = "manifest";
+
+/// Prüft die Import-Art; ohne Angabe gilt `manifest`, wenn das Muster genau `manifest.json` ist.
+pub fn resolve_link_mode(mode: Option<&str>, pattern: &str) -> AppResult<String> {
+    match mode.map(str::trim) {
+        Some(LINK_MODE_ASSET) => Ok(LINK_MODE_ASSET.into()),
+        Some(LINK_MODE_MANIFEST) => Ok(LINK_MODE_MANIFEST.into()),
+        Some(other) => Err(AppError::validation(format!(
+            "Unbekannte Import-Art `{other}` (erlaubt: asset, manifest)"
+        ))),
+        None if pattern
+            .trim()
+            .eq_ignore_ascii_case(crate::release_manifest::MANIFEST_ASSET_NAME) =>
+        {
+            Ok(LINK_MODE_MANIFEST.into())
+        }
+        None => Ok(LINK_MODE_ASSET.into()),
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -307,6 +345,7 @@ pub struct LinkDto {
     pub last_error: Option<String>,
     pub last_imported_tag: Option<String>,
     pub created_at: String,
+    pub mode: String,
 }
 
 impl From<LinkRow> for LinkDto {
@@ -326,6 +365,7 @@ impl From<LinkRow> for LinkDto {
             last_error: r.last_error,
             last_imported_tag: r.last_imported_tag,
             created_at: r.created_at,
+            mode: r.mode,
         }
     }
 }
@@ -397,9 +437,18 @@ pub async fn import_release_for_link(
         game_id: link.game_id.clone(),
         version,
         platform: link.platform.clone(),
-        source: BuildSource::Github {
-            repo: link.repo.clone(),
-            asset_id: asset.id,
+        // Im Manifest-Modus ist das passende Asset die `manifest.json` des Releases.
+        source: if link.mode == LINK_MODE_MANIFEST {
+            BuildSource::GithubManifest {
+                repo: link.repo.clone(),
+                release_id: release.id,
+                manifest_asset_id: asset.id,
+            }
+        } else {
+            BuildSource::Github {
+                repo: link.repo.clone(),
+                asset_id: asset.id,
+            }
         },
         format: Default::default(),
         launch: None,
@@ -637,6 +686,29 @@ mod tests {
         assert!(!verify_signature(secret, b"Hello, World", Some(sig)));
         assert!(!verify_signature(secret, body, None));
         assert!(!verify_signature(secret, body, Some("sha1=abc")));
+    }
+
+    #[test]
+    fn link_modes() {
+        assert_eq!(resolve_link_mode(None, "*-windows.zip").unwrap(), "asset");
+        assert_eq!(
+            resolve_link_mode(None, "manifest.json").unwrap(),
+            "manifest"
+        );
+        assert_eq!(
+            resolve_link_mode(None, " Manifest.JSON ").unwrap(),
+            "manifest"
+        );
+        assert_eq!(resolve_link_mode(None, "*.json").unwrap(), "asset");
+        assert_eq!(
+            resolve_link_mode(Some("manifest"), "*.json").unwrap(),
+            "manifest"
+        );
+        assert_eq!(
+            resolve_link_mode(Some("asset"), "manifest.json").unwrap(),
+            "asset"
+        );
+        assert!(resolve_link_mode(Some("zip"), "x").is_err());
     }
 
     #[test]

@@ -121,6 +121,10 @@ export interface ImportResult {
   fileCount: number;
   size: number;
   launchSuggested: unknown;
+  /** nur beim Import per manifest.json */
+  downloadedFiles?: number;
+  downloadedBytes?: number;
+  reusedFiles?: number;
 }
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
@@ -278,6 +282,8 @@ export interface Release {
   publishedAt: string | null;
   htmlUrl: string;
   assets: ReleaseAsset[];
+  /** Asset-ID der `manifest.json`, falls das Release eine hat */
+  manifestAssetId: number | null;
 }
 
 export interface GithubLink {
@@ -295,14 +301,45 @@ export interface GithubLink {
   lastError: string | null;
   lastImportedTag: string | null;
   createdAt: string;
+  /** `asset`: ein Asset (ZIP/Datei) · `manifest`: Einzeldateien laut manifest.json */
+  mode: GithubImportMode;
+}
+
+export type GithubImportMode = "asset" | "manifest";
+
+/** Vorschau einer Release-`manifest.json` (`GET /github/manifest`). */
+export interface ManifestPreview {
+  assetId: number;
+  assetName: string;
+  id: string | null;
+  title: string | null;
+  version: string | null;
+  engine: string | null;
+  builds: ManifestBuildPreview[];
+}
+
+export interface ManifestBuildPreview {
+  platform: string;
+  size: number;
+  fileCount: number;
+  executable: string;
+  reusedFiles: number;
+  downloadFiles: number;
+  downloadBytes: number;
+  missing: string[];
+  mismatched: string[];
 }
 
 export type GithubLinkInput = Pick<GithubLink, "gameId" | "repo" | "assetPattern" | "platform"> &
-  Partial<Pick<GithubLink, "channel" | "autoImport" | "prereleasesAsBeta" | "publish">>;
+  Partial<Pick<GithubLink, "channel" | "autoImport" | "prereleasesAsBeta" | "publish" | "mode">>;
 
 export interface GithubImportInput {
   repo: string;
+  /** bei `mode: "manifest"` die ID der manifest.json */
   assetId: number;
+  mode?: GithubImportMode;
+  /** Pflicht bei `mode: "manifest"` */
+  releaseId?: number;
   platform: string;
   version: string;
   title?: string | null;
@@ -358,7 +395,8 @@ export interface Page<T> {
 export type BuildSource =
   | { type: "upload"; uploadId: string }
   | { type: "url"; url: string }
-  | { type: "github"; repo: string; assetId: number };
+  | { type: "github"; repo: string; assetId: number }
+  | { type: "githubManifest"; repo: string; releaseId: number; manifestAssetId: number };
 
 export interface BuildCreateInput {
   platform: string;
@@ -644,6 +682,8 @@ export const api = {
 
   github: {
     releases: (repo: string) => get<Items<Release>>("/github/releases", { repo }),
+    manifest: (repo: string, releaseId: number, assetId?: number, signal?: AbortSignal) =>
+      get<ManifestPreview>("/github/manifest", { repo, releaseId, assetId }, signal),
     links: (gameId?: string) => get<Items<GithubLink>>("/github/links", { gameId }),
     createLink: (body: GithubLinkInput) => post<GithubLink>("/github/links", body),
     updateLink: (id: string, body: Partial<GithubLinkInput>) => patch<GithubLink>(`/github/links/${enc(id)}`, body),

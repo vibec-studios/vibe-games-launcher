@@ -120,7 +120,10 @@
                 </td>
                 <td>
                   <a href="https://github.com/{l.repo}" target="_blank" rel="noopener noreferrer" class="mono">{l.repo}</a>
-                  <div><code class="small muted">{l.assetPattern}</code></div>
+                  <div class="row">
+                    <code class="small muted">{l.assetPattern}</code>
+                    {#if l.mode === "manifest"}<span class="badge badge-accent" title="Einzeldateien laut manifest.json">Einzeldateien</span>{/if}
+                  </div>
                 </td>
                 <td>
                   <div class="row"><span class="small">{platformLabel(l.platform)}</span><ChannelBadge channel={l.channel} /></div>

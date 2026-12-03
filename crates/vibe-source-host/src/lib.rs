@@ -47,6 +47,7 @@ mod media;
 mod model;
 mod public;
 mod range;
+mod release_manifest;
 mod security;
 mod state;
 mod store;

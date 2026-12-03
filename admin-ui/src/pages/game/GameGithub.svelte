@@ -131,7 +131,8 @@
       <h3 class="section-title">Aus einem Release importieren</h3>
       <p class="small muted">
         Wähle eine Datei aus einem GitHub-Release. Der Server lädt sie selbst herunter, prüft die Prüfsumme und legt
-        die Version an.
+        die Version an. Enthält das Release eine <code>manifest.json</code>, werden die Spieldateien einzeln importiert –
+        bei Updates nur die geänderten.
       </p>
     </div>
     <ReleasePicker bind:repo selectedAssetId={picked?.asset.id ?? null} {onselect} />
@@ -163,8 +164,8 @@
       <div style:padding="16px"><ErrorBox error={links.error} onretry={() => links.load()} /></div>
     {:else if !links.data?.length}
       <p class="muted" style:padding="20px">
-        Noch keine Verknüpfung. Lege eine an, damit neue Releases (z. B. <code>*-windows.zip</code>) automatisch als
-        Version erscheinen.
+        Noch keine Verknüpfung. Lege eine an, damit neue Releases (z. B. <code>*-windows.zip</code> oder Einzeldateien
+        laut <code>manifest.json</code>) automatisch als Version erscheinen.
       </p>
     {:else}
       <div class="table-wrap">
@@ -183,7 +184,10 @@
               <tr>
                 <td>
                   <a href="https://github.com/{l.repo}" target="_blank" rel="noopener noreferrer" class="mono">{l.repo}</a>
-                  <div><code class="small muted">{l.assetPattern}</code></div>
+                  <div class="row">
+                    <code class="small muted">{l.assetPattern}</code>
+                    {#if l.mode === "manifest"}<span class="badge badge-accent" title="Einzeldateien laut manifest.json">Einzeldateien</span>{/if}
+                  </div>
                 </td>
                 <td>
                   <div class="row">

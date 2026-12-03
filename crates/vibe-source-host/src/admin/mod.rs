@@ -111,6 +111,7 @@ pub(crate) fn routes(state: AppState) -> Router {
         )
         .route(&a("/media/{id}"), get(uploads::get_media_handler))
         .route(&a("/github/releases"), get(github::releases))
+        .route(&a("/github/manifest"), get(github::manifest))
         .route(
             &a("/github/links"),
             get(github::list_links).post(github::create_link),

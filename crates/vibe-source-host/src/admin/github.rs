@@ -1,4 +1,5 @@
-//! Admin-Endpunkte für GitHub: Releases auflisten, importieren, Verknüpfungen (Auto-Import) verwalten.
+//! Admin-Endpunkte für GitHub: Releases auflisten, importieren (ein Asset oder Einzeldateien laut
+//! `manifest.json`), Verknüpfungen (Auto-Import) verwalten.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -12,6 +13,7 @@ use crate::admin::session::AdminSession;
 use crate::error::{AppError, AppResult};
 use crate::github::{self, LinkDto, LinkRow, ReleasesResult, LINK_COLS};
 use crate::jobs::{self, BuildImportParams, BuildSource, NewVersion};
+use crate::release_manifest;
 use crate::state::AppState;
 use crate::util::{self, ClientIp, JsonBody, PathParams, QueryParams};
 
@@ -20,17 +22,19 @@ pub(crate) struct RepoQuery {
     repo: String,
 }
 
+fn normalize_repo(repo: &str) -> String {
+    repo.trim()
+        .trim_start_matches("https://github.com/")
+        .trim_end_matches('/')
+        .to_string()
+}
+
 pub(crate) async fn releases(
     State(state): State<AppState>,
     _s: AdminSession,
     QueryParams(q): QueryParams<RepoQuery>,
 ) -> AppResult<Response> {
-    let repo = q
-        .repo
-        .trim()
-        .trim_start_matches("https://github.com/")
-        .trim_end_matches('/')
-        .to_string();
+    let repo = normalize_repo(&q.repo);
     let items = match state.github.releases(&repo, 30, None).await? {
         ReleasesResult::Releases { items, .. } => items,
         ReleasesResult::NotModified => vec![],
@@ -63,6 +67,7 @@ pub(crate) async fn releases(
                     "platformGuess": util::guess_platform(&a.name),
                 })).collect::<Vec<_>>(),
                 "imported": imp,
+                "manifestAssetId": release_manifest::find_manifest_asset(&r.assets).map(|a| a.id),
             })
         })
         .collect();
@@ -71,9 +76,46 @@ pub(crate) async fn releases(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct ManifestQuery {
+    repo: String,
+    release_id: u64,
+    #[serde(default)]
+    asset_id: Option<u64>,
+}
+
+/// `GET /github/manifest?repo=&releaseId=&assetId=` – liest die `manifest.json` eines Releases und
+/// zeigt, welche Dateien beim Import geladen würden.
+pub(crate) async fn manifest(
+    State(state): State<AppState>,
+    _s: AdminSession,
+    QueryParams(q): QueryParams<ManifestQuery>,
+) -> AppResult<Response> {
+    let repo = normalize_repo(&q.repo);
+    github::validate_repo(&repo)?;
+    let preview = release_manifest::preview(&state, &repo, q.release_id, q.asset_id).await?;
+    Ok(axum::Json(preview).into_response())
+}
+
+#[derive(Deserialize, Default, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ImportMode {
+    /// Ein Asset (ZIP oder Einzeldatei).
+    #[default]
+    Asset,
+    /// Einzeldateien laut `manifest.json`; `assetId` ist dann das Manifest-Asset.
+    Manifest,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ImportBody {
     repo: String,
     asset_id: u64,
+    #[serde(default)]
+    mode: ImportMode,
+    /// Pflicht bei `mode = "manifest"`.
+    #[serde(default)]
+    release_id: Option<u64>,
     platform: String,
     version: String,
     #[serde(default)]
@@ -103,14 +145,24 @@ pub(crate) async fn import(
 ) -> AppResult<Response> {
     get_game_row(&state, &game_id).await?;
     github::validate_repo(&b.repo)?;
+    let source = match b.mode {
+        ImportMode::Asset => BuildSource::Github {
+            repo: b.repo.clone(),
+            asset_id: b.asset_id,
+        },
+        ImportMode::Manifest => BuildSource::GithubManifest {
+            repo: b.repo.clone(),
+            release_id: b.release_id.ok_or_else(|| {
+                AppError::validation("`releaseId` fehlt (nötig für den Import per manifest.json)")
+            })?,
+            manifest_asset_id: b.asset_id,
+        },
+    };
     let params = BuildImportParams {
         game_id: game_id.clone(),
         version: b.version.trim().to_string(),
         platform: b.platform,
-        source: BuildSource::Github {
-            repo: b.repo.clone(),
-            asset_id: b.asset_id,
-        },
+        source,
         format: Default::default(),
         launch: b.launch,
         replace: b.replace,
@@ -130,7 +182,7 @@ pub(crate) async fn import(
             s.actor(),
             "github.import",
             Some(&format!("{game_id}@{}", params.version)),
-            json!({ "repo": b.repo, "assetId": b.asset_id, "job": job.id }),
+            json!({ "repo": b.repo, "assetId": b.asset_id, "manifest": b.mode == ImportMode::Manifest, "job": job.id }),
             ip.to_opt_string(),
         )
         .await;
@@ -202,6 +254,9 @@ pub(crate) struct CreateLink {
     prereleases_as_beta: bool,
     #[serde(default = "yes")]
     publish: bool,
+    /// `asset` oder `manifest`; ohne Angabe `manifest`, wenn das Muster `manifest.json` ist.
+    #[serde(default)]
+    mode: Option<String>,
 }
 
 fn yes() -> bool {
@@ -219,6 +274,7 @@ pub(crate) async fn create_link(
     github::validate_repo(&repo)?;
     check_pattern(&b.asset_pattern)?;
     check_platform(&b.platform)?;
+    let mode = github::resolve_link_mode(b.mode.as_deref(), &b.asset_pattern)?;
     let channel = b
         .channel
         .map(|c| c.trim().to_string())
@@ -226,8 +282,8 @@ pub(crate) async fn create_link(
         .unwrap_or_else(|| "stable".into());
     let id = util::new_id();
     sqlx::query(
-        "INSERT INTO github_links (id, game_id, repo, asset_pattern, platform, channel, auto_import, prereleases_as_beta, publish, created_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO github_links (id, game_id, repo, asset_pattern, platform, channel, auto_import, prereleases_as_beta, publish, mode, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&b.game_id)
@@ -238,6 +294,7 @@ pub(crate) async fn create_link(
     .bind(b.auto_import)
     .bind(b.prereleases_as_beta)
     .bind(b.publish)
+    .bind(&mode)
     .bind(util::now())
     .execute(&state.db)
     .await?;
@@ -246,7 +303,7 @@ pub(crate) async fn create_link(
             s.actor(),
             "github.link_create",
             Some(&b.game_id),
-            json!({ "repo": repo, "pattern": b.asset_pattern }),
+            json!({ "repo": repo, "pattern": b.asset_pattern, "mode": mode }),
             ip.to_opt_string(),
         )
         .await;
@@ -267,6 +324,7 @@ pub(crate) struct PatchLink {
     auto_import: Option<bool>,
     prereleases_as_beta: Option<bool>,
     publish: Option<bool>,
+    mode: Option<String>,
 }
 
 pub(crate) async fn patch_link(
@@ -309,11 +367,16 @@ pub(crate) async fn patch_link(
     if let Some(v) = p.publish {
         l.publish = v;
     }
+    if let Some(m) = p.mode {
+        let m = github::resolve_link_mode(Some(&m), &l.asset_pattern)?;
+        reset_etag |= m != l.mode;
+        l.mode = m;
+    }
     if reset_etag {
         l.etag = None;
     }
     sqlx::query(
-        "UPDATE github_links SET repo = ?, asset_pattern = ?, platform = ?, channel = ?, auto_import = ?, prereleases_as_beta = ?, publish = ?, etag = ? WHERE id = ?",
+        "UPDATE github_links SET repo = ?, asset_pattern = ?, platform = ?, channel = ?, auto_import = ?, prereleases_as_beta = ?, publish = ?, mode = ?, etag = ? WHERE id = ?",
     )
     .bind(&l.repo)
     .bind(&l.asset_pattern)
@@ -322,6 +385,7 @@ pub(crate) async fn patch_link(
     .bind(l.auto_import)
     .bind(l.prereleases_as_beta)
     .bind(l.publish)
+    .bind(&l.mode)
     .bind(&l.etag)
     .bind(&id)
     .execute(&state.db)

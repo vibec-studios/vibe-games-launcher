@@ -204,9 +204,13 @@ sonst Anlagezeitpunkt, neueste zuerst). Über `PATCH /games/{id}` mit `latestOve
 ```
 
 - `source`: `{ type: "upload", uploadId }` (abgeschlossener Upload, siehe unten) ·
-  `{ type: "url", url }` (HTTPS-URL, ZIP oder Einzeldatei) · `{ type: "github", repo: "owner/name", assetId }`.
+  `{ type: "url", url }` (HTTPS-URL, ZIP oder Einzeldatei) · `{ type: "github", repo: "owner/name", assetId }` ·
+  `{ type: "githubManifest", repo: "owner/name", releaseId, manifestAssetId }` (Einzeldateien laut
+  Release-Manifest, siehe [GitHub](#github)).
 - `format`: `auto` (ZIP an Magic-Bytes erkennen), `zip`, `file` (Einzeldatei; Dateiname aus Upload/URL/Asset).
-- `launch`: optional; fehlt es, wird die Startdatei vorgeschlagen (z. B. die einzige `.exe` im Wurzelordner).
+  Bei `githubManifest` ohne Bedeutung.
+- `launch`: optional; fehlt es, wird die Startdatei vorgeschlagen (z. B. die einzige `.exe` im Wurzelordner) –
+  bei `githubManifest` gilt dann die Startkonfiguration aus der `manifest.json`.
 - `replace`: vorhandenen Build derselben Plattform ersetzen (sonst `409 conflict`).
 - ZIPs werden geprüft (Pfad-Traversal, Symlinks, Zip-Bomb: Gesamtgröße/Anzahl/Verhältnis), ein gemeinsamer
   Wurzelordner wird abgeschnitten, jede Datei landet inhaltsadressiert (SHA-256) im Blob-Speicher.
@@ -256,9 +260,10 @@ Der Server lädt Release-Assets selbst über die GitHub-API (auch aus privaten R
 | Methode | Pfad | Body | Antwort |
 |---|---|---|---|
 | GET | `/admin/api/github/releases?repo=owner/name` | – | `{ items: Release[] }` (max. 30, neueste zuerst) |
-| POST | `/admin/api/games/{gameId}/github-import` | `{ repo, assetId, platform, version, title?, changelog?, channel?, releasedAt?, publish?, replace?, launch?, tag? }` | `202 { job }` (legt die Version an, falls nötig) |
+| GET | `/admin/api/github/manifest?repo=owner/name&releaseId=&assetId=` | – | `ManifestPreview` (liest die `manifest.json`; `assetId` optional) |
+| POST | `/admin/api/games/{gameId}/github-import` | `{ repo, assetId, mode?, releaseId?, platform, version, title?, changelog?, channel?, releasedAt?, publish?, replace?, launch?, tag? }` | `202 { job }` (legt die Version an, falls nötig) |
 | GET | `/admin/api/github/links?gameId=` | – | `{ items: GithubLink[] }` |
-| POST | `/admin/api/github/links` | `{ gameId, repo, assetPattern, platform, channel?, autoImport?, prereleasesAsBeta?, publish? }` | `201 GithubLink` |
+| POST | `/admin/api/github/links` | `{ gameId, repo, assetPattern, platform, channel?, autoImport?, prereleasesAsBeta?, publish?, mode? }` | `201 GithubLink` |
 | PATCH | `/admin/api/github/links/{id}` | Teilfelder | `GithubLink` |
 | DELETE | `/admin/api/github/links/{id}` | – | `204` |
 | POST | `/admin/api/github/links/{id}/poll` | – | `{ link: GithubLink, jobs: Job[] }` (jetzt prüfen) |
@@ -269,20 +274,63 @@ type Release = {
   name: string | null; body: string | null; prerelease: boolean; draft: boolean;
   publishedAt: string | null; htmlUrl: string;
   assets: { id: number; name: string; size: number; contentType: string; digest: string | null; platformGuess: string | null }[];
+  imported: { platform: string; gameId: string; version: string }[];
+  manifestAssetId: number | null;            // Asset `manifest.json`, falls vorhanden
 };
 type GithubLink = {
   id: string; gameId: string; repo: string; assetPattern: string;  // z. B. "*-windows.zip" (* und ?)
   platform: string; channel: string; autoImport: boolean; prereleasesAsBeta: boolean; publish: boolean;
+  mode: "asset" | "manifest";                 // siehe „Release-Manifest“
   lastPollAt: string | null; lastPollStatus: "ok" | "not_modified" | "error" | null; lastError: string | null;
   lastImportedTag: string | null; createdAt: string;
 };
+type ManifestPreview = {
+  assetId: number; assetName: string;
+  id: string | null; title: string | null; version: string | null; engine: string | null;
+  builds: {
+    platform: string; size: number; fileCount: number; executable: string;
+    reusedFiles: number;                       // liegen schon im Speicher (gleicher SHA-256)
+    downloadFiles: number; downloadBytes: number;
+    missing: string[];                         // Pfade ohne passendes Release-Asset
+    mismatched: string[];                      // Asset gefunden, aber Größe/Digest weicht ab
+  }[];
+};
 ```
+
+### Release-Manifest (Einzeldateien)
+
+Enthält ein Release eine `manifest.json` (Format siehe [PROTOCOL.md §9](PROTOCOL.md#9-release-manifest-für-github-releases-optional))
+und jede Spieldatei als eigenes Asset, kann der Server den Build **dateiweise** importieren:
+
+- `POST …/github-import` mit `mode: "manifest"`, `releaseId` und `assetId` = ID der `manifest.json`
+  (Standard `mode: "asset"` = bisheriges Verhalten mit einem Asset).
+- Die `manifest.json` (max. 1 MB) wird geladen und geprüft: Pfade wie im Protokoll (kein Traversal, keine
+  Duplikate ohne Groß-/Kleinschreibung), `size` = Summe der Dateien, `launch.executable` muss in `files`
+  vorkommen. Es zählt der Eintrag in `builds[]` mit genau der angefragten `platform`. Nennt das Manifest eine
+  `version`, muss sie (ohne führendes `v`) zur importierten Version passen.
+- Für jede Datei: Liegt ihr SHA-256 schon im Blob-Speicher, wird sie **nicht** geladen (Updates holen nur
+  geänderte Dateien). Sonst sucht der Server das Asset: exakter Name = Pfad, dann Pfad mit `/` → `.`, dann
+  `/` → `_`, dann der Dateiname allein (`patches/hotfix1.pck` → `patches.hotfix1.pck` / `patches_hotfix1.pck`
+  / `hotfix1.pck`). Bei mehreren Treffern gewinnt ein Asset mit passendem GitHub-Digest bzw. passender Größe.
+  Jede Datei wird beim Laden gehasht und muss Größe und SHA-256 aus dem Manifest haben.
+- Startkonfiguration aus dem Manifest, außer `launch` ist im Request gesetzt. Versionstitel/Update-Log wie
+  beim normalen Import (Release-Name/-Text).
+- Fortschritt (`bytesDone`/`bytesTotal`) bezieht sich auf die Build-Größe; schon vorhandene Dateien zählen
+  sofort als erledigt. Das Job-Ergebnis enthält zusätzlich `downloadedFiles`, `downloadedBytes`, `reusedFiles`.
+- Fehlercodes des Jobs: `manifest_invalid`, `platform_missing`, `version_mismatch`, `asset_missing`
+  (Asset fehlt im Release), `asset_mismatch` (Größe/Digest des Assets passt nicht), `size_mismatch`,
+  `digest_mismatch` (geladener Inhalt passt nicht zum Manifest), `too_large`.
 
 Auto-Import: Für Verknüpfungen mit `autoImport` fragt der Server alle `GITHUB_POLL_MINUTES` (Standard 10,
 mit ETag) die Releases ab; zusätzlich nimmt `POST /hooks/github` Webhooks an (Event `release`, Aktion
 `published`, Signatur `X-Hub-Signature-256` = HMAC-SHA256 mit `GITHUB_WEBHOOK_SECRET`). Pre-Releases werden
 nur mit `prereleasesAsBeta` (als Kanal `beta`) importiert. Bereits importierte Tags werden nicht erneut
 importiert. `publish` legt fest, ob automatisch importierte Versionen sofort veröffentlicht werden.
+
+`mode` einer Verknüpfung: `asset` (Standard, das zum Muster passende Asset wird importiert) oder `manifest`
+(das zum Muster passende Asset ist die `manifest.json`, importiert wird dateiweise wie oben). Ohne Angabe
+beim Anlegen gilt `manifest`, wenn `assetPattern` genau `manifest.json` lautet. Bestehende Verknüpfungen
+behalten `asset`.
 
 ## Zugangsschlüssel (`features.accessKeys`)
 

@@ -45,6 +45,15 @@
     }
   }
 
+  /** Spieldateien ohne die manifest.json (die steht als eigene, empfohlene Zeile oben). */
+  function otherAssets(rel: Release): ReleaseAsset[] {
+    return rel.assets.filter((a) => a.id !== rel.manifestAssetId);
+  }
+
+  function manifestAsset(rel: Release): ReleaseAsset | null {
+    return rel.assets.find((a) => a.id === rel.manifestAssetId) ?? null;
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Enter") void load(e);
   }
@@ -108,6 +117,7 @@
               <code class="small muted">{rel.tag}</code>
               {#if rel.prerelease}<span class="badge badge-warning">Pre-Release</span>{/if}
               {#if rel.draft}<span class="badge">Entwurf</span>{/if}
+              {#if rel.manifestAssetId !== null}<span class="badge badge-accent" title="Release enthält eine manifest.json">manifest.json</span>{/if}
             </span>
             <span class="small muted">
               <DateTime value={rel.publishedAt} dateOnly /> · {rel.assets.length}
@@ -119,7 +129,32 @@
               <p class="small muted" style:padding="0 16px 12px">Dieses Release hat keine Dateien.</p>
             {:else}
               <ul class="list" style:border-top="1px solid var(--border)">
-                {#each rel.assets as asset (asset.id)}
+                {#if manifestAsset(rel)}
+                  {@const manifest = manifestAsset(rel) as ReleaseAsset}
+                  <li
+                    class="row-between"
+                    style:padding="10px 16px"
+                    style:background={selectedAssetId === manifest.id ? "var(--accent-soft)" : undefined}
+                  >
+                    <span class="row" style:min-width="0">
+                      <Icon name="file" />
+                      <span class="stack-sm" style:gap="2px">
+                        <strong class="small">Einzeldateien laut manifest.json (empfohlen)</strong>
+                        <span class="xsmall muted">
+                          Jede Spieldatei ist ein eigenes Asset – bei Updates lädt der Server nur geänderte Dateien.
+                        </span>
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      class="btn btn-sm {selectedAssetId === manifest.id ? 'btn-primary' : ''}"
+                      onclick={() => onselect(rel, manifest)}
+                    >
+                      {#if selectedAssetId === manifest.id}<Icon name="check" size={14} /> Ausgewählt{:else}Auswählen{/if}
+                    </button>
+                  </li>
+                {/if}
+                {#each otherAssets(rel) as asset (asset.id)}
                   <li
                     class="row-between"
                     style:padding="10px 16px"

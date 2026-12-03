@@ -7,7 +7,18 @@
   import PlatformSelect from "../PlatformSelect.svelte";
   import MarkdownEditor from "../MarkdownEditor.svelte";
   import JobProgress from "../JobProgress.svelte";
-  import { api, errorMessage, isAbort, type Job, type Release, type ReleaseAsset, type Version } from "../../lib/api";
+  import ManifestSummary from "./ManifestSummary.svelte";
+  import {
+    api,
+    errorMessage,
+    isAbort,
+    type GithubImportMode,
+    type Job,
+    type ManifestPreview,
+    type Release,
+    type ReleaseAsset,
+    type Version,
+  } from "../../lib/api";
   import { pollJob, importResult } from "../../lib/jobs";
   import { formatBytes, fromDateTimeLocal, toDateTimeLocal, VERSION_PATTERN } from "../../lib/format";
   import { platformLabel } from "../../lib/platforms";
@@ -41,6 +52,10 @@
   let releasedAt = $state("");
   let publish = $state(true);
   let replace = $state(false);
+  let mode = $state<GithubImportMode>("asset");
+  let preview = $state<ManifestPreview | null>(null);
+  let manifestImportable = $state(false);
+  let platformFromManifest = false;
 
   let phase = $state<"form" | "starting" | "job" | "done">("form");
   let job = $state<Job | null>(null);
@@ -51,6 +66,12 @@
   let wasOpen = false;
   $effect(() => {
     if (open && !wasOpen && release && asset) {
+      // Wer die manifest.json (bzw. die empfohlene Zeile) auswählt, importiert Einzeldateien;
+      // bei einem anderen Asset bleibt es beim Asset, die Manifest-Variante wird aber angeboten.
+      mode = release.manifestAssetId !== null && asset.id === release.manifestAssetId ? "manifest" : "asset";
+      preview = null;
+      manifestImportable = false;
+      platformFromManifest = false;
       platform = asset.platformGuess ?? "windows-x86_64";
       version = release.version;
       title = release.name && release.name !== release.tag ? release.name : "";
@@ -68,6 +89,17 @@
     wasOpen = open;
   });
 
+  // Plattform einmalig aus der manifest.json übernehmen, falls die vermutete dort fehlt.
+  $effect(() => {
+    if (mode !== "manifest" || !preview || platformFromManifest) return;
+    platformFromManifest = true;
+    if (!preview.builds.some((b) => b.platform === platform) && preview.builds.length) {
+      platform = preview.builds[0].platform;
+    }
+  });
+
+  const hasManifest = $derived(release?.manifestAssetId != null);
+  const pickedIsManifest = $derived(!!asset && asset.id === release?.manifestAssetId);
   const channel = $derived(channelChoice === "custom" ? customChannel.trim() : channelChoice);
   const existing = $derived(versions.find((v) => v.version === version) ?? null);
   const platformTaken = $derived(!!existing?.builds.some((b) => b.platform === platform));
@@ -75,7 +107,14 @@
     version && !VERSION_PATTERN.test(version) ? "Erlaubt: Buchstaben, Ziffern und . _ + - (max. 64 Zeichen)." : null,
   );
   const canSubmit = $derived(
-    !!release && !!asset && !!version && !versionError && !!channel && (!platformTaken || replace) && phase === "form",
+    !!release &&
+      !!asset &&
+      !!version &&
+      !versionError &&
+      !!channel &&
+      (!platformTaken || replace) &&
+      (mode === "asset" ? !pickedIsManifest : manifestImportable) &&
+      phase === "form",
   );
 
   async function submit(e: SubmitEvent) {
@@ -84,9 +123,12 @@
     phase = "starting";
     error = null;
     try {
+      const manifest = mode === "manifest" && release.manifestAssetId !== null;
       const res = await api.games.githubImport(gameId, {
         repo,
-        assetId: asset.id,
+        ...(manifest
+          ? { mode: "manifest" as const, releaseId: release.id, assetId: release.manifestAssetId as number }
+          : { mode: "asset" as const, assetId: asset.id }),
         platform,
         version,
         title: title.trim() || null,
@@ -130,15 +172,45 @@
       <div class="alert">
         <Icon name="package" />
         <span>
-          <strong class="mono">{asset.name}</strong> ({formatBytes(asset.size)}) aus
+          {#if mode === "manifest"}
+            <strong>Einzeldateien laut manifest.json</strong> aus
+          {:else}
+            <strong class="mono">{asset.name}</strong> ({formatBytes(asset.size)}) aus
+          {/if}
           <code>{repo}</code> @ <code>{release.tag}</code>
           {#if release.prerelease}<span class="badge badge-warning">Pre-Release</span>{/if}
         </span>
       </div>
 
       {#if phase === "form"}
+        {#if hasManifest}
+          <div class="stack-sm">
+            <div class="segmented" role="group" aria-label="Importart">
+              <button type="button" aria-pressed={mode === "manifest"} onclick={() => (mode = "manifest")}>
+                Einzeldateien laut manifest.json (empfohlen)
+              </button>
+              {#if !pickedIsManifest}
+                <button type="button" aria-pressed={mode === "asset"} onclick={() => (mode = "asset")}>
+                  Nur <span class="mono">{asset.name}</span>
+                </button>
+              {/if}
+            </div>
+            <span class="xsmall muted">
+              {mode === "manifest"
+                ? "Jede Datei kommt als eigenes Release-Asset; Dateien, die der Server schon hat, werden nicht erneut geladen."
+                : "Das ausgewählte Asset wird geladen (ein ZIP wird entpackt)."}
+            </span>
+          </div>
+          {#if mode === "manifest"}
+            <ManifestSummary {repo} {release} {platform} {version} bind:preview bind:importable={manifestImportable} />
+          {/if}
+        {/if}
         <div class="form-grid">
-          <Field label="Plattform" id="gi-platform" hint={asset.platformGuess ? "Aus dem Dateinamen vermutet." : undefined}>
+          <Field
+            label="Plattform"
+            id="gi-platform"
+            hint={mode === "manifest" ? "Muss in der manifest.json vorkommen." : asset.platformGuess ? "Aus dem Dateinamen vermutet." : undefined}
+          >
             <PlatformSelect id="gi-platform" bind:value={platform} />
           </Field>
           <Field
@@ -194,7 +266,11 @@
         {:else if job.status === "succeeded"}
           <div class="alert alert-success">
             <Icon name="check-circle" />
-            <span>Version {result?.version ?? version} für {platformLabel(result?.platform ?? platform)} importiert.</span>
+            <span>
+              Version {result?.version ?? version} für {platformLabel(result?.platform ?? platform)} importiert{#if result?.downloadedFiles !== undefined}:
+                {result.downloadedFiles} {result.downloadedFiles === 1 ? "Datei" : "Dateien"} geladen ({formatBytes(result.downloadedBytes ?? 0)}),
+                {result.reusedFiles ?? 0} wiederverwendet{/if}.
+            </span>
           </div>
         {/if}
       {/if}

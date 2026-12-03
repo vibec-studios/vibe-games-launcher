@@ -145,7 +145,16 @@ Der Launcher setzt abgebrochene Downloads damit fort.
 3. Für **Auto-Import** legst du eine Verknüpfung an (Repo, Asset-Muster wie `*-windows.zip`,
    Plattform). Der Server fragt alle `GITHUB_POLL_MINUTES` Minuten nach (mit ETag, also sparsam) und
    importiert neue Releases. Ein Tag wird nie doppelt importiert.
-4. Optional für sofortigen Import gibt es einen Webhook: Im Repo unter *Settings → Webhooks* trägst
+4. **Einzeldateien statt ZIP (empfohlen für große Spiele):** Lädt das Spiel-Team jede Spieldatei als
+   eigenes Release-Asset hoch und legt eine `manifest.json` dazu (Format: [Release-Manifest](PROTOCOL.md#9-release-manifest-für-github-releases-optional)),
+   bietet die Oberfläche beim Release „Einzeldateien laut manifest.json (empfohlen)“ an – mit Dateizahl,
+   Größe und der Menge, die tatsächlich neu geladen werden muss. Der Server lädt nur Dateien, deren
+   SHA-256 er noch nicht kennt; bei einem Update, das nur eine `.pck` ändert, wird also nur diese geladen.
+   Dateien in Unterordnern (z. B. `patches/hotfix1.pck`) werden als `patches.hotfix1.pck`,
+   `patches_hotfix1.pck` oder `hotfix1.pck` gesucht, weil GitHub kein `/` in Asset-Namen erlaubt. Für den
+   Auto-Import wählst du bei der Verknüpfung die Importart „Einzeldateien laut manifest.json“ (Muster
+   `manifest.json`).
+5. Optional für sofortigen Import gibt es einen Webhook: Im Repo unter *Settings → Webhooks* trägst
    du die URL `https://games.example.org/hooks/github` ein, Content type `application/json`, Secret
    = `GITHUB_WEBHOOK_SECRET`, Ereignis *Releases*. Ausgewertet wird nur `published`.
 
