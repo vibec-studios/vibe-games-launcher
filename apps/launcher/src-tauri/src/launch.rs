@@ -155,6 +155,55 @@ pub fn spawn(plan: &LaunchPlan) -> Result<tokio::process::Child> {
     })
 }
 
+/// Zeit, die ein Spiel nach der Bitte zum Beenden bekommt (Speichern beim Schließen), bevor der
+/// Launcher es hart beendet.
+pub const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(8);
+
+fn helper(program: &str) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(program);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+/// Bittet das Spiel, sich selbst zu beenden: unter Windows schließt `taskkill` (ohne `/F`) die Fenster des
+/// Prozessbaums – wie ein Klick auf „X“, das Spiel kann noch speichern; unter Unix `SIGTERM`.
+pub async fn request_close(pid: u32) {
+    #[cfg(windows)]
+    let res = helper("taskkill")
+        .args(["/PID", &pid.to_string(), "/T"])
+        .status()
+        .await;
+    #[cfg(not(windows))]
+    let res = helper("kill")
+        .args(["-TERM", &pid.to_string()])
+        .status()
+        .await;
+    if let Err(e) = res {
+        tracing::warn!("Beenden von PID {pid} anfragen: {e}");
+    }
+}
+
+/// Beendet das Spiel hart (unter Windows samt Kindprozessen).
+pub async fn force_kill(child: &mut tokio::process::Child) {
+    #[cfg(windows)]
+    if let Some(pid) = child.id() {
+        let _ = helper("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status()
+            .await;
+    }
+    if let Err(e) = child.start_kill() {
+        tracing::debug!("Kill: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

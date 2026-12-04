@@ -183,6 +183,8 @@ pub fn run() {
             commands::uninstall_game,
             commands::open_install_dir,
             commands::launch_game,
+            commands::stop_game,
+            commands::check_game_update,
             commands::account_register,
             commands::account_login,
             commands::account_logout,

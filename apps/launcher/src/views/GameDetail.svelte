@@ -55,6 +55,27 @@
     busy = false;
   }
 
+  let checking = $state(false);
+  async function checkUpdate() {
+    if (!detail || checking) return;
+    const key = detail.key;
+    checking = true;
+    const r = await app.run(() => api.checkUpdate(key));
+    checking = false;
+    if (!r) return;
+    if (r.updateAvailable) {
+      app.toast(
+        "info",
+        r.autoUpdate
+          ? `Update auf ${r.targetVersion} gefunden – wird heruntergeladen.`
+          : `Update auf ${r.targetVersion} verfügbar.`,
+      );
+    } else {
+      app.toast("success", `Kein Update – ${r.installedVersion ?? "die installierte Version"} ist aktuell.`);
+    }
+    app.scheduleReload();
+  }
+
   async function uninstall() {
     confirmUninstall = false;
     if (!detail) return;
@@ -125,7 +146,10 @@
           </button>
         {:else if action === "running"}
           <button class="btn large running" type="button" disabled data-testid="action-running">
-            <span class="pulse"></span> Läuft
+            <span class="pulse"></span> {d.stopping ? "Wird beendet …" : "Läuft"}
+          </button>
+          <button class="btn large stop" type="button" disabled={busy || d.stopping} onclick={() => act(() => api.stop(d.key))} data-testid="action-stop" title="Spiel beenden (es darf vorher noch speichern)">
+            <Icon name="stop" size={15} /> Beenden
           </button>
         {:else if action === "login"}
           <button class="btn primary large" type="button" onclick={() => app.navigate({ name: "settings", section: "accounts" })} data-testid="action-login">
@@ -141,6 +165,9 @@
           <div class="secondary">
             <button class="btn quiet" type="button" onclick={() => act(() => api.openInstallDir(d.key))} data-testid="action-open-folder">
               <Icon name="folder" size={16} /> Ordner öffnen
+            </button>
+            <button class="btn quiet" type="button" disabled={busy || checking} onclick={checkUpdate} data-testid="action-check-update">
+              <Icon name="refresh" size={16} /> {checking ? "Suche …" : "Nach Updates suchen"}
             </button>
             <button class="btn quiet" type="button" disabled={busy} onclick={() => act(() => api.verify(d.key))} data-testid="action-verify">
               <Icon name="shield" size={16} /> Dateien prüfen
@@ -394,6 +421,9 @@
   .running {
     color: var(--success);
     opacity: 1 !important;
+  }
+  .stop {
+    color: var(--danger);
   }
   .pulse {
     width: 8px;

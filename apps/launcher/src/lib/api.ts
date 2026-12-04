@@ -48,6 +48,8 @@ export interface LibraryGame {
   listed: boolean;
   needsAuth: boolean;
   running: boolean;
+  /** Beenden angefordert, Prozess läuft noch. */
+  stopping: boolean;
   job: Job | null;
   playtimeSecs: number;
   lastPlayed: string | null;
@@ -169,6 +171,14 @@ export function errorMessage(e: unknown): string {
   return "Unbekannter Fehler";
 }
 
+export interface UpdateCheck {
+  updateAvailable: boolean;
+  installedVersion: string | null;
+  targetVersion: string | null;
+  /** Update wird automatisch heruntergeladen. */
+  autoUpdate: boolean;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("get_app_info"),
   settings: () => invoke<Settings>("get_settings"),
@@ -199,6 +209,8 @@ export const api = {
   uninstall: (key: string) => invoke<{ removed: number; keptDir: boolean }>("uninstall_game", { key }),
   openInstallDir: (key: string) => invoke<void>("open_install_dir", { key }),
   launch: (key: string) => invoke<void>("launch_game", { key }),
+  stop: (key: string) => invoke<void>("stop_game", { key }),
+  checkUpdate: (key: string) => invoke<UpdateCheck>("check_game_update", { key }),
 
   register: (sourceKey: string, email: string, username: string, password: string) =>
     invoke<AccountInfo>("account_register", { sourceKey, email, username, password }),

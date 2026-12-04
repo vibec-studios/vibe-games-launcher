@@ -40,6 +40,8 @@ pub struct LibraryGame {
     pub listed: bool,
     pub needs_auth: bool,
     pub running: bool,
+    /// Beenden wurde angefordert, der Prozess läuft aber noch.
+    pub stopping: bool,
     pub job: Option<Job>,
     pub playtime_secs: u64,
     pub last_played: Option<String>,
@@ -173,4 +175,15 @@ pub struct SettingsPatch {
     pub theme: Option<Theme>,
     pub channel: Option<String>,
     pub auto_update: Option<bool>,
+}
+
+/// Ergebnis von „Nach Updates suchen“ für ein Spiel.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheck {
+    pub update_available: bool,
+    pub installed_version: Option<String>,
+    pub target_version: Option<String>,
+    /// Das Update wird automatisch heruntergeladen (Einstellung „automatisch aktualisieren“).
+    pub auto_update: bool,
 }

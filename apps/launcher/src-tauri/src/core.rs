@@ -31,6 +31,10 @@ pub const UPDATE_INTERVAL: Duration = Duration::from_secs(30 * 60);
 pub struct RunningGame {
     pub pid: Option<u32>,
     pub started: Instant,
+    /// Signal „bitte beenden“ an die Überwachungs-Task des Prozesses.
+    pub stop: Arc<tokio::sync::Notify>,
+    /// Beenden wurde angefordert (Knopf „Beenden“).
+    pub stopping: bool,
 }
 
 pub struct Core {
@@ -567,6 +571,7 @@ impl Core {
             listed: summary.is_some(),
             needs_auth: mentry.is_some_and(|m| m.needs_auth),
             running: self.is_running(&key),
+            stopping: self.is_stopping(&key),
             job: self.job(&key),
             playtime_secs: installed.map(|i| i.playtime_secs).unwrap_or(0),
             last_played: installed.and_then(|i| i.last_played.clone()),
@@ -1003,11 +1008,14 @@ impl Core {
         let plan = launch::plan(&rec, env)?;
         let mut child = launch::spawn(&plan)?;
         let started = Instant::now();
+        let stop = Arc::new(tokio::sync::Notify::new());
         self.running.lock().insert(
             key.to_string(),
             RunningGame {
                 pid: child.id(),
                 started,
+                stop: stop.clone(),
+                stopping: false,
             },
         );
         self.events.emit(
@@ -1020,7 +1028,24 @@ impl Core {
         let core = self.clone();
         let key = key.to_string();
         tokio::spawn(async move {
-            let status = child.wait().await;
+            let mut stopped = false;
+            let status = tokio::select! {
+                s = child.wait() => s,
+                _ = stop.notified() => {
+                    stopped = true;
+                    if let Some(pid) = child.id() {
+                        launch::request_close(pid).await;
+                    }
+                    match tokio::time::timeout(launch::STOP_GRACE, child.wait()).await {
+                        Ok(s) => s,
+                        Err(_) => {
+                            tracing::info!("{key} reagiert nicht auf Beenden – wird hart beendet");
+                            launch::force_kill(&mut child).await;
+                            child.wait().await
+                        }
+                    }
+                }
+            };
             let secs = started.elapsed().as_secs();
             core.running.lock().remove(&key);
             {
@@ -1032,7 +1057,7 @@ impl Core {
                 }
             }
             match status {
-                Ok(s) if !s.success() && secs < 5 => events::notify(
+                Ok(s) if !stopped && !s.success() && secs < 5 => events::notify(
                     core.events.as_ref(),
                     "warning",
                     format!("Das Spiel wurde sofort wieder beendet ({s})"),
@@ -1054,6 +1079,59 @@ impl Core {
                 .emit(events::LIBRARY_CHANGED, serde_json::Value::Null);
         });
         Ok(())
+    }
+
+    /// Beendet ein laufendes Spiel: erst freundlich (Fenster schließen), nach [`launch::STOP_GRACE`] hart.
+    pub fn stop_game(&self, key: &str) -> Result<()> {
+        let mut running = self.running.lock();
+        let g = running
+            .get_mut(key)
+            .ok_or_else(|| Error::new("not_running", "Das Spiel läuft nicht"))?;
+        if !g.stopping {
+            g.stopping = true;
+            g.stop.notify_one();
+        }
+        drop(running);
+        self.events
+            .emit(events::LIBRARY_CHANGED, serde_json::Value::Null);
+        Ok(())
+    }
+
+    pub fn is_stopping(&self, key: &str) -> bool {
+        self.running.lock().get(key).is_some_and(|g| g.stopping)
+    }
+
+    /// Sucht für ein Spiel sofort nach Updates (Source + Manifest neu laden). Bei „automatisch
+    /// aktualisieren“ wird ein gefundenes Update wie üblich eingereiht.
+    pub async fn check_game_update(self: &Arc<Self>, key: &str) -> Result<UpdateCheck> {
+        let (sk, _) = split_key(key).ok_or_else(|| Error::new("not_found", "Unbekanntes Spiel"))?;
+        self.refresh_source(sk).await?;
+        let snap = self.source(sk);
+        let offline = snap
+            .as_ref()
+            .is_none_or(|s| matches!(s.status, SourceStatus::Offline | SourceStatus::Error));
+        if offline {
+            let why = snap.and_then(|s| s.error).unwrap_or_default();
+            return Err(Error::new(
+                "source_offline",
+                if why.is_empty() {
+                    "Die Source ist nicht erreichbar – bitte später erneut versuchen".to_string()
+                } else {
+                    format!("Die Source ist nicht erreichbar: {why}")
+                },
+            ));
+        }
+        let g = self
+            .library()
+            .into_iter()
+            .find(|g| g.key == key)
+            .ok_or_else(|| Error::new("not_found", "Unbekanntes Spiel"))?;
+        Ok(UpdateCheck {
+            update_available: g.update_available,
+            installed_version: g.installed_version,
+            target_version: g.target_version,
+            auto_update: self.settings.read().auto_update && !g.running,
+        })
     }
 
     // ---------------------------------------------------------------- Medien

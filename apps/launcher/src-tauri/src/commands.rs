@@ -184,6 +184,16 @@ pub async fn launch_game(core: CoreState<'_>, key: String) -> Result<()> {
     core.inner().clone().launch(&key).await
 }
 
+#[tauri::command]
+pub fn stop_game(core: CoreState<'_>, key: String) -> Result<()> {
+    core.stop_game(&key)
+}
+
+#[tauri::command]
+pub async fn check_game_update(core: CoreState<'_>, key: String) -> Result<UpdateCheck> {
+    core.inner().clone().check_game_update(&key).await
+}
+
 // ---------------------------------------------------------------- Konten
 
 async fn after_auth_change(core: &Arc<Core>, source_key: &str) {
