@@ -389,8 +389,10 @@ async fn already_imported(
     if row.is_some() {
         return Ok(true);
     }
+    // Automatisch bereinigte Versionen nicht wieder hereinholen
     let build: Option<(i64,)> = sqlx::query_as(
-        "SELECT 1 FROM builds b JOIN versions v ON v.id = b.version_id WHERE v.game_id = ? AND v.version = ? AND b.platform = ?",
+        "SELECT 1 FROM versions v WHERE v.game_id = ? AND v.version = ? AND (v.pruned_at IS NOT NULL \
+         OR EXISTS (SELECT 1 FROM builds b WHERE b.version_id = v.id AND b.platform = ?))",
     )
     .bind(&link.game_id)
     .bind(version)

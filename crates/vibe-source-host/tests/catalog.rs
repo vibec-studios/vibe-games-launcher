@@ -847,3 +847,201 @@ async fn garbage_collection_removes_unreferenced_blobs() {
         .join(sha(b"AAAA"))
         .exists());
 }
+
+#[tokio::test]
+async fn old_versions_are_pruned() {
+    let mut t = TestHost::with(|c| c.gc_grace_hours = 0, SourceHostOptions::default()).await;
+    t.login().await;
+    t.game_with_version("g", "1.0.0").await;
+    let add = |version: &'static str, channel: &'static str, published: bool, day: u32| {
+        let t = &t;
+        async move {
+            let r = t
+                .admin(
+                    Method::POST,
+                    "/admin/api/games/g/versions",
+                    Some(json!({ "version": version, "channel": channel, "published": published,
+                                 "changelog": "- neu", "releasedAt": format!("2099-01-{day:02}T00:00:00Z") })),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json());
+        }
+    };
+    add("0.9.0-beta", "beta", true, 1).await;
+    add("1.1.0", "stable", true, 2).await;
+    add("1.2.0", "stable", true, 3).await;
+    add("1.3.0", "stable", true, 4).await;
+    add("2.0.0", "stable", false, 5).await;
+    for (v, platform) in [
+        ("1.0.0", "windows-x86_64"),
+        ("1.0.0", "linux-x86_64"),
+        ("0.9.0-beta", "windows-x86_64"),
+        ("1.1.0", "windows-x86_64"),
+        ("1.2.0", "windows-x86_64"),
+        ("1.3.0", "windows-x86_64"),
+        ("2.0.0", "windows-x86_64"),
+    ] {
+        let own = format!("{v}-{platform}");
+        let zip = make_zip(&[("Spiel.exe", own.as_bytes()), ("gleich.pck", b"geteilt")]);
+        assert_eq!(
+            t.import_zip("g", v, platform, &zip).await["status"],
+            "succeeded"
+        );
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let gc = || async {
+        let r = t
+            .admin(Method::POST, "/admin/api/storage/gc", None)
+            .await
+            .json();
+        assert_eq!(r["pruneSkipped"], false);
+        r
+    };
+    let builds = || async {
+        let v = t
+            .admin(Method::GET, "/admin/api/games/g/versions", None)
+            .await
+            .json();
+        let mut out = vec![];
+        for v in v["items"].as_array().unwrap() {
+            for b in v["builds"].as_array().unwrap() {
+                out.push(format!(
+                    "{} {}",
+                    v["version"].as_str().unwrap(),
+                    b["platform"].as_str().unwrap()
+                ));
+            }
+        }
+        out
+    };
+
+    // Standard: aus, nichts verschwindet
+    let s = t
+        .admin(Method::GET, "/admin/api/storage", None)
+        .await
+        .json();
+    assert_eq!(
+        s["retention"],
+        json!({ "enabled": false, "keepVersions": 3 })
+    );
+    assert_eq!(gc().await["prunedVersions"], 0);
+    assert_eq!(builds().await.len(), 7);
+
+    for bad in [0, 101] {
+        let r = t
+            .admin(
+                Method::PUT,
+                "/admin/api/storage/retention",
+                Some(json!({ "enabled": true, "keepVersions": bad })),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    }
+
+    // Vorschau: 1.1.0 und 1.0.0 (Windows); die gemeinsame Datei zählt nicht
+    let p = t
+        .admin(
+            Method::GET,
+            "/admin/api/storage/retention/preview?keepVersions=2",
+            None,
+        )
+        .await
+        .json();
+    let versions: Vec<_> = p["builds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["version"].clone())
+        .collect();
+    assert_eq!(versions, vec![json!("1.1.0"), json!("1.0.0")]);
+    assert_eq!(
+        p["bytes"],
+        "1.1.0-windows-x86_64".len() + "1.0.0-windows-x86_64".len()
+    );
+
+    // 1.1.0 ist fest als aktuell gewählt und bleibt deshalb
+    let r = t
+        .admin(
+            Method::PATCH,
+            "/admin/api/games/g",
+            Some(json!({ "latestOverride": "1.1.0" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.json());
+    let r = t
+        .admin(
+            Method::PUT,
+            "/admin/api/storage/retention",
+            Some(json!({ "enabled": true, "keepVersions": 2 })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.json());
+    let res = gc().await;
+    assert_eq!(res["prunedVersions"], 1);
+    assert_eq!(res["deletedBlobs"], 1);
+    assert_eq!(
+        builds().await,
+        vec![
+            "2.0.0 windows-x86_64",
+            "1.3.0 windows-x86_64",
+            "1.2.0 windows-x86_64",
+            "1.1.0 windows-x86_64",
+            "0.9.0-beta windows-x86_64",
+            "1.0.0 linux-x86_64",
+        ]
+    );
+
+    // Ohne Festlegung fällt auch 1.1.0 weg; Eintrag und Update-Log bleiben, der Katalog zeigt sie nicht mehr
+    t.admin(
+        Method::PATCH,
+        "/admin/api/games/g",
+        Some(json!({ "latestOverride": null })),
+    )
+    .await;
+    t.get("/games/g/manifest.json", &[]).await;
+    assert_eq!(gc().await["prunedVersions"], 1);
+    let v = t
+        .admin(Method::GET, "/admin/api/games/g/versions/1.1.0", None)
+        .await
+        .json();
+    assert!(v["prunedAt"].is_string());
+    assert_eq!(v["changelog"], "- neu");
+    let m = t.get("/games/g/manifest.json", &[]).await.json();
+    assert!(!m["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v["version"] == "1.1.0"));
+    assert_eq!(m["latest"], "1.3.0");
+    assert_eq!(gc().await["prunedVersions"], 0);
+}
+
+#[tokio::test]
+async fn fresh_updates_do_not_push_out_old_versions() {
+    let mut t = TestHost::new().await; // Schonfrist 24 h
+    t.login().await;
+    t.game_with_version("g", "1.0.0").await;
+    t.admin(
+        Method::POST,
+        "/admin/api/games/g/versions",
+        Some(
+            json!({ "version": "1.1.0", "published": true, "releasedAt": "2099-01-01T00:00:00Z" }),
+        ),
+    )
+    .await;
+    for v in ["1.0.0", "1.1.0"] {
+        t.import_zip("g", v, "any", &make_zip(&[("a.jar", v.as_bytes())]))
+            .await;
+    }
+    t.admin(
+        Method::PUT,
+        "/admin/api/storage/retention",
+        Some(json!({ "enabled": true, "keepVersions": 1 })),
+    )
+    .await;
+    let r = t
+        .admin(Method::POST, "/admin/api/storage/gc", None)
+        .await
+        .json();
+    assert_eq!(r["prunedVersions"], 0);
+}

@@ -128,10 +128,11 @@ pub struct VersionRow {
     pub origin: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    pub pruned_at: Option<String>,
 }
 
 pub const VERSION_COLS: &str =
-    "id, game_id, version, title, channel, changelog, released_at, published, origin, created_at, updated_at";
+    "id, game_id, version, title, channel, changelog, released_at, published, origin, created_at, updated_at, pruned_at";
 /// Reihenfolge „neueste zuerst“.
 pub const VERSION_ORDER: &str = "ORDER BY COALESCE(released_at, created_at) DESC, id DESC";
 

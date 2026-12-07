@@ -173,6 +173,8 @@ abgelaufene Schlüssel wirken sofort.
   liegen trotzdem lokal unter `DATA_DIR/tmp/`. Plane dort Platz für die größten Uploads ein.
 - Die Speicherbereinigung (GC) entfernt Dateien, die kein Build und kein Medium mehr nutzt, aber erst
   nach `GC_GRACE_HOURS`. Unter **Speicher** kannst du sie auch manuell starten.
+- **Alte Versionen** löscht die Bereinigung nur, wenn du das unter **Speicher** einschaltest. Dann bleiben je
+  Spiel, Kanal und Plattform die neuesten Versionen (Standard: 3).
 
 ## Backups
 

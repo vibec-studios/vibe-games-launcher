@@ -182,7 +182,13 @@
 
         {#if v.builds.length === 0}
           <div class="row" style:padding="16px 20px">
-            <span class="muted small">Noch kein Build – ohne Build kann die Version nicht installiert werden.</span>
+            <span class="muted small">
+              {#if v.prunedAt}
+                Dateien automatisch bereinigt (<DateTime value={v.prunedAt} />) – die Version lässt sich nicht mehr installieren.
+              {:else}
+                Noch kein Build – ohne Build kann die Version nicht installiert werden.
+              {/if}
+            </span>
             <button type="button" class="link-btn small" onclick={() => addBuild(v)}>Build hinzufügen</button>
           </div>
         {:else}

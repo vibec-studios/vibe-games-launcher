@@ -46,6 +46,11 @@ pub(crate) fn routes(state: AppState) -> Router {
         .route(&a("/jobs/{id}"), get(misc::get_job))
         .route(&a("/storage"), get(misc::storage))
         .route(&a("/storage/gc"), post(misc::run_gc))
+        .route(&a("/storage/retention"), put(misc::put_retention))
+        .route(
+            &a("/storage/retention/preview"),
+            get(misc::retention_preview),
+        )
         .route(&a("/blobs/{sha}"), get(misc::download_blob))
         .route(
             &a("/access-keys"),

@@ -16,6 +16,7 @@ use crate::admin::session::{
 use crate::error::{AppError, AppResult};
 use crate::jobs::{JobDto, JobRow, JOB_COLS};
 use crate::model::{get_media, get_media_opt, MediaDto};
+use crate::retention::{self, Retention};
 use crate::state::AppState;
 use crate::util::{self, ClientIp, JsonBody, PathParams, QueryParams};
 
@@ -369,8 +370,60 @@ pub(crate) async fn storage(
         "games": storage_per_game(&state).await?,
         "lastGc": last_gc.and_then(|v| serde_json::from_str::<Value>(&v.0).ok()),
         "gcGraceHours": state.config.gc_grace_hours,
+        "gcIntervalMinutes": state.config.gc_interval_minutes,
+        "retention": retention::load(&state).await?,
     }))
     .into_response())
+}
+
+fn check_keep(keep: u32) -> AppResult<()> {
+    if (1..=retention::MAX_KEEP).contains(&keep) {
+        Ok(())
+    } else {
+        Err(AppError::validation(format!(
+            "Anzahl der Versionen: 1 bis {}",
+            retention::MAX_KEEP
+        )))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct KeepQuery {
+    keep_versions: u32,
+}
+
+/// Was mit dieser Einstellung jetzt gelöscht würde.
+pub(crate) async fn retention_preview(
+    State(state): State<AppState>,
+    _s: AdminSession,
+    QueryParams(q): QueryParams<KeepQuery>,
+) -> AppResult<Response> {
+    check_keep(q.keep_versions)?;
+    let mut db = state.db.acquire().await?;
+    let builds = retention::old_builds(&state, &mut db, q.keep_versions).await?;
+    let bytes = retention::exclusive_bytes(&mut db, &builds).await?;
+    Ok(axum::Json(json!({ "builds": builds, "bytes": bytes })).into_response())
+}
+
+pub(crate) async fn put_retention(
+    State(state): State<AppState>,
+    s: AdminSession,
+    ip: ClientIp,
+    JsonBody(r): JsonBody<Retention>,
+) -> AppResult<Response> {
+    check_keep(r.keep_versions)?;
+    retention::save(&state, r).await?;
+    state
+        .audit(
+            s.actor(),
+            "storage.retention",
+            None,
+            serde_json::to_value(r)?,
+            ip.to_opt_string(),
+        )
+        .await;
+    Ok(axum::Json(r).into_response())
 }
 
 pub(crate) async fn run_gc(

@@ -14,6 +14,10 @@ pub struct GcResult {
     pub deleted_blobs: u64,
     pub freed_bytes: u64,
     pub deleted_media: u64,
+    /// Von der automatischen Bereinigung alter Versionen entfernte Versionen (siehe `retention`).
+    pub pruned_versions: u64,
+    /// Alte Versionen blieben stehen, weil gerade ein Import lief.
+    pub prune_skipped: bool,
 }
 
 const REFERENCED: &str = "SELECT sha256 FROM build_files UNION SELECT sha256 FROM media \
@@ -23,6 +27,8 @@ const REFERENCED: &str = "SELECT sha256 FROM build_files UNION SELECT sha256 FRO
 /// referenziert wird; läuft ein Job, gilt dessen Startzeit als zusätzliche Grenze.
 pub async fn run_gc(state: &AppState) -> AppResult<GcResult> {
     let _guard = GC_LOCK.lock().await;
+    // 0. Alte Versionen (falls eingeschaltet); ihre Dateien räumt Schritt 2 gleich mit weg
+    let pruned = crate::retention::prune(state).await?;
     let mut cutoff =
         chrono::Utc::now() - chrono::Duration::hours(state.config.gc_grace_hours as i64);
     let (running,): (Option<String>,) =
@@ -33,7 +39,16 @@ pub async fn run_gc(state: &AppState) -> AppResult<GcResult> {
         cutoff = cutoff.min(t - chrono::Duration::minutes(5));
     }
     let cutoff_s = util::fmt_time(cutoff);
-    let mut res = GcResult::default();
+    let mut res = GcResult {
+        prune_skipped: pruned.is_none(),
+        pruned_versions: pruned
+            .iter()
+            .flatten()
+            .map(|b| b.version_id)
+            .collect::<std::collections::HashSet<_>>()
+            .len() as u64,
+        ..Default::default()
+    };
 
     // 1. Unbenutzte Medien
     let icon = state.settings().icon_media;
@@ -97,7 +112,7 @@ pub async fn run_gc(state: &AppState) -> AppResult<GcResult> {
         Err(e) => tracing::warn!("GC: Speicher nicht auflistbar: {e}"),
     }
 
-    let record = serde_json::json!({ "at": util::now(), "deletedBlobs": res.deleted_blobs, "freedBytes": res.freed_bytes, "deletedMedia": res.deleted_media });
+    let record = serde_json::json!({ "at": util::now(), "deletedBlobs": res.deleted_blobs, "freedBytes": res.freed_bytes, "deletedMedia": res.deleted_media, "prunedVersions": res.pruned_versions });
     sqlx::query("INSERT INTO settings (key, value) VALUES ('last_gc', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .bind(record.to_string())
         .execute(&state.db)

@@ -63,6 +63,7 @@ type Version = {
   releasedAt: string | null; published: boolean;
   isLatest: boolean;                  // effektive "latest"-Version des Spiels
   origin: string | null; createdAt: string; updatedAt: string;
+  prunedAt: string | null;            // Dateien automatisch bereinigt (siehe Speicher)
   builds: Build[];                    // ohne files
 };
 
@@ -256,9 +257,17 @@ geprüft (`400 validation_failed` bei Abweichung). Nicht verwendete Uploads werd
 ## Speicher
 
 - `GET /admin/api/storage` →
-  `{ backend: "local"|"s3", blobCount, blobBytes, referencedCount, referencedBytes, unreferencedCount, unreferencedBytes, mediaCount, mediaBytes, uploads: { count, bytes }, games: [{ gameId, title, fileCount, bytes }], lastGc: { at, deletedBlobs, freedBytes, deletedMedia } | null, gcGraceHours }`
-- `POST /admin/api/storage/gc` → `{ deletedBlobs, freedBytes, deletedMedia }` (unreferenzierte Blobs, die älter
-  als die Schonfrist sind; laufende Uploads/Jobs bleiben unberührt).
+  `{ backend: "local"|"s3", blobCount, blobBytes, referencedCount, referencedBytes, unreferencedCount, unreferencedBytes, mediaCount, mediaBytes, uploads: { count, bytes }, games: [{ gameId, title, fileCount, bytes }], lastGc: { at, deletedBlobs, freedBytes, deletedMedia, prunedVersions } | null, gcGraceHours, gcIntervalMinutes, retention: { enabled, keepVersions } }`
+- `POST /admin/api/storage/gc` → `{ deletedBlobs, freedBytes, deletedMedia, prunedVersions, pruneSkipped }`
+  (unreferenzierte Blobs, die älter als die Schonfrist sind; laufende Uploads/Jobs bleiben unberührt). Ist
+  `retention` eingeschaltet, fallen vorher alte Versionen weg; `pruneSkipped`: nicht, weil gerade ein Import läuft.
+- `PUT /admin/api/storage/retention` `{ enabled, keepVersions }` (1–100) → dasselbe. Standard: aus. Bei jeder
+  Bereinigung bleiben je Spiel, Kanal und Plattform die neuesten `keepVersions` veröffentlichten Builds, ältere
+  werden gelöscht. Immer erhalten bleiben Entwürfe und die effektive `latest`-Version; neuere Builds zählen erst,
+  wenn sie älter als die Schonfrist sind. Der Versionseintrag samt Update-Log bleibt (`Version.prunedAt`), der
+  GitHub-Auto-Import holt ihn nicht zurück.
+- `GET /admin/api/storage/retention/preview?keepVersions=` → `{ builds: [{ gameId, title, version, channel, platform }], bytes }`
+  (was jetzt gelöscht würde; `bytes` ohne Dateien, die andere Builds noch nutzen).
 
 ## GitHub
 

@@ -2,10 +2,11 @@
   import Icon from "../components/Icon.svelte";
   import Loading from "../components/Loading.svelte";
   import ErrorBox from "../components/ErrorBox.svelte";
+  import RetentionCard from "../components/RetentionCard.svelte";
   import DateTime from "../components/DateTime.svelte";
   import { api, type GcResult } from "../lib/api";
   import { Resource } from "../lib/resource.svelte";
-  import { formatBytes, formatNumber } from "../lib/format";
+  import { formatBytes, formatNumber, plural } from "../lib/format";
   import { href } from "../lib/router.svelte";
   import { confirmDialog } from "../lib/confirm.svelte";
   import { toast } from "../lib/toast.svelte";
@@ -22,10 +23,15 @@
     const s = storage.data;
     const ok = await confirmDialog({
       title: "Speicher bereinigen?",
-      message: `Nicht mehr verwendete Dateien und Medien, die älter als ${s?.gcGraceHours ?? 24} Stunden sind, werden endgültig gelöscht. Laufende Uploads und Importe bleiben unberührt.`,
+      message: `Nicht mehr verwendete Dateien und Medien, die älter als ${s?.gcGraceHours ?? 24} Stunden sind, werden endgültig gelöscht. Laufende Uploads und Importe bleiben unberührt.${
+        s?.retention.enabled ? ` Von jedem Spiel bleiben die neuesten ${s.retention.keepVersions} Versionen je Kanal und Plattform.` : ""
+      }`,
       confirmLabel: "Bereinigen",
     });
-    if (!ok) return;
+    if (ok) await run();
+  }
+
+  async function run() {
     running = true;
     result = null;
     try {
@@ -67,6 +73,8 @@
         <span>
           Bereinigung abgeschlossen: {formatNumber(result.deletedBlobs)} Dateien und {formatNumber(result.deletedMedia)} Medien
           gelöscht, <strong>{formatBytes(result.freedBytes)}</strong> freigegeben.
+          {#if result.prunedVersions}{plural(result.prunedVersions, "alte Version", "alte Versionen")} entfernt.{/if}
+          {#if result.pruneSkipped}Alte Versionen bleiben vorerst, weil gerade ein Import läuft.{/if}
         </span>
       </div>
     {/if}
@@ -123,25 +131,39 @@
         {/if}
       </section>
 
-      <section class="card stack">
-        <h3 class="section-title">Bereinigung</h3>
-        <dl class="kv">
-          <dt>Schonfrist</dt>
-          <dd>{s.gcGraceHours} Stunden</dd>
-          <dt>Zuletzt</dt>
-          <dd><DateTime value={s.lastGc?.at} empty="noch nie" /></dd>
-          {#if s.lastGc}
-            <dt>Ergebnis</dt>
-            <dd>
-              {formatNumber(s.lastGc.deletedBlobs)} Dateien, {formatNumber(s.lastGc.deletedMedia)} Medien,
-              {formatBytes(s.lastGc.freedBytes)}
-            </dd>
-          {/if}
-        </dl>
-        <p class="small muted">
-          Gelöschte Spiele, Versionen und Builds geben ihren Speicher erst bei der Bereinigung frei.
-        </p>
-      </section>
+      <div class="stack">
+        <RetentionCard
+          retention={s.retention}
+          intervalMinutes={s.gcIntervalMinutes}
+          graceHours={s.gcGraceHours}
+          onsaved={async (saved, clean) => {
+            s.retention = saved;
+            if (clean) await run();
+            else await storage.reload();
+          }}
+        />
+        <section class="card stack">
+          <h3 class="section-title">Bereinigung</h3>
+          <dl class="kv">
+            <dt>Schonfrist</dt>
+            <dd>{s.gcGraceHours} Stunden</dd>
+            <dt>Automatisch</dt>
+            <dd>{s.gcIntervalMinutes > 0 ? `alle ${formatNumber(Math.round(s.gcIntervalMinutes / 6) / 10)} Stunden` : "aus"}</dd>
+            <dt>Zuletzt</dt>
+            <dd><DateTime value={s.lastGc?.at} empty="noch nie" /></dd>
+            {#if s.lastGc}
+              <dt>Ergebnis</dt>
+              <dd>
+                {formatNumber(s.lastGc.deletedBlobs)} Dateien, {formatNumber(s.lastGc.deletedMedia)} Medien,
+                {formatBytes(s.lastGc.freedBytes)}{#if s.lastGc.prunedVersions}, {plural(s.lastGc.prunedVersions, "alte Version", "alte Versionen")}{/if}
+              </dd>
+            {/if}
+          </dl>
+          <p class="small muted">
+            Gelöschte Spiele, Versionen und Builds geben ihren Speicher erst bei der Bereinigung frei.
+          </p>
+        </section>
+      </div>
     </div>
   </div>
 {/if}

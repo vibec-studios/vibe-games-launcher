@@ -717,6 +717,7 @@ pub(crate) struct VersionDto {
     origin: Option<String>,
     created_at: String,
     updated_at: String,
+    pruned_at: Option<String>,
     builds: Vec<BuildDto>,
 }
 
@@ -780,6 +781,7 @@ async fn version_dto(
         origin: v.origin,
         created_at: v.created_at,
         updated_at: v.updated_at,
+        pruned_at: v.pruned_at,
         builds: bs,
     })
 }

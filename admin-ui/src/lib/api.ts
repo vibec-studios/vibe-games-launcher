@@ -57,6 +57,8 @@ export interface Version {
   origin: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Dateien wurden automatisch bereinigt */
+  prunedAt: string | null;
   builds: Build[];
 }
 
@@ -252,14 +254,31 @@ export interface StorageInfo {
   mediaBytes: number;
   uploads: { count: number; bytes: number };
   games: { gameId: string; title: string; fileCount: number; bytes: number }[];
-  lastGc: { at: string; deletedBlobs: number; freedBytes: number; deletedMedia: number } | null;
+  lastGc: { at: string; deletedBlobs: number; freedBytes: number; deletedMedia: number; prunedVersions?: number } | null;
   gcGraceHours: number;
+  /** 0 = keine regelmäßige Bereinigung */
+  gcIntervalMinutes: number;
+  retention: Retention;
+}
+
+/** Automatisches Löschen alter Versionen */
+export interface Retention {
+  enabled: boolean;
+  keepVersions: number;
+}
+
+export interface RetentionPreview {
+  builds: { gameId: string; title: string; version: string; channel: string; platform: string }[];
+  bytes: number;
 }
 
 export interface GcResult {
   deletedBlobs: number;
   freedBytes: number;
   deletedMedia: number;
+  prunedVersions: number;
+  /** Alte Versionen blieben stehen, weil gerade ein Import lief. */
+  pruneSkipped: boolean;
 }
 
 export interface ReleaseAsset {
@@ -689,6 +708,8 @@ export const api = {
   storage: {
     get: () => get<StorageInfo>("/storage"),
     gc: () => post<GcResult>("/storage/gc"),
+    setRetention: (body: Retention) => put<Retention>("/storage/retention", body),
+    retentionPreview: (keepVersions: number) => get<RetentionPreview>("/storage/retention/preview", { keepVersions }),
   },
 
   github: {
