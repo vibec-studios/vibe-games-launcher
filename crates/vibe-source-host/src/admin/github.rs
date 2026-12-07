@@ -166,6 +166,7 @@ pub(crate) async fn import(
         format: Default::default(),
         launch: b.launch,
         replace: b.replace,
+        base_build_id: None,
         create_version: Some(NewVersion {
             title: b.title,
             changelog: b.changelog,

@@ -394,6 +394,7 @@ export interface Page<T> {
 
 export type BuildSource =
   | { type: "upload"; uploadId: string }
+  | { type: "uploads"; files: { uploadId: string; path: string }[] }
   | { type: "url"; url: string }
   | { type: "github"; repo: string; assetId: number }
   | { type: "githubManifest"; repo: string; releaseId: number; manifestAssetId: number };
@@ -404,6 +405,16 @@ export interface BuildCreateInput {
   format?: "auto" | "zip" | "file";
   launch?: LaunchConfig | null;
   replace?: boolean;
+  /** Teil-Update: übrige Dateien aus diesem Build übernehmen */
+  baseBuildId?: number;
+  /** Version zusammen mit dem fertigen Build anlegen */
+  createVersion?: {
+    title?: string | null;
+    changelog?: string | null;
+    channel?: string;
+    releasedAt?: string | null;
+    publish?: boolean;
+  };
 }
 
 export interface VersionInput {

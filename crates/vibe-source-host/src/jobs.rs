@@ -2,6 +2,7 @@
 //! Blob-Speicher → Datenbank) mit Fortschrittsanzeige. Releases mit `manifest.json` werden als
 //! Einzeldateien importiert (siehe [`crate::release_manifest`]).
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use vibe_source_protocol::{is_valid_version, Build, FileEntry, LaunchConfig};
 
 use crate::error::{AppError, AppResult};
 use crate::media::register_blob;
-use crate::model::VersionRow;
+use crate::model::{BuildRow, FileRow, VersionRow};
 use crate::state::AppState;
 use crate::util;
 use crate::zipx::{self, ExtractedEntry};
@@ -28,6 +29,8 @@ pub enum BuildSource {
     /// Abgeschlossener gestückelter Upload.
     #[serde(rename_all = "camelCase")]
     Upload { upload_id: String },
+    /// Mehrere abgeschlossene Uploads als Einzeldateien mit ihrem Zielpfad (nichts wird entpackt).
+    Uploads { files: Vec<UploadedFile> },
     /// Beliebige HTTPS-URL (ZIP oder Einzeldatei).
     Url { url: String },
     /// Release-Asset aus GitHub (`owner/name`).
@@ -42,6 +45,14 @@ pub enum BuildSource {
         release_id: u64,
         manifest_asset_id: u64,
     },
+}
+
+/// Eine hochgeladene Datei und ihr Pfad im Installationsordner.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadedFile {
+    pub upload_id: String,
+    pub path: String,
 }
 
 impl BuildSource {
@@ -94,6 +105,10 @@ pub struct BuildImportParams {
     pub launch: Option<LaunchConfig>,
     #[serde(default)]
     pub replace: bool,
+    /// Build, auf dem der neue aufbaut: seine Dateien bleiben, die gelieferten ersetzen gleichnamige
+    /// oder kommen dazu. Die Startkonfiguration wird übernommen, wenn `launch` fehlt.
+    #[serde(default)]
+    pub base_build_id: Option<i64>,
     /// Version anlegen (falls nicht vorhanden); ohne diesen Block muss sie existieren.
     #[serde(default)]
     pub create_version: Option<NewVersion>,
@@ -287,21 +302,54 @@ async fn validate_params(state: &AppState, p: &BuildImportParams) -> AppResult<(
         }
         _ => {}
     }
+    if let Some(base) = p.base_build_id {
+        if matches!(p.source, BuildSource::GithubManifest { .. }) {
+            return Err(AppError::validation(
+                "Ein Release-Manifest beschreibt immer den ganzen Build – `baseBuildId` geht hier nicht",
+            ));
+        }
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT v.game_id, b.platform FROM builds b JOIN versions v ON v.id = b.version_id WHERE b.id = ?",
+        )
+        .bind(base)
+        .fetch_optional(&state.db)
+        .await?;
+        match row {
+            Some((game, platform)) if game == p.game_id && platform == p.platform => {}
+            Some(_) => {
+                return Err(AppError::validation(
+                    "Der Ausgangs-Build gehört zu einem anderen Spiel oder einer anderen Plattform",
+                ))
+            }
+            None => return Err(AppError::not_found("Ausgangs-Build nicht gefunden")),
+        }
+    }
     match &p.source {
-        BuildSource::Upload { upload_id } => {
-            let row: Option<(String, String)> =
-                sqlx::query_as("SELECT kind, status FROM uploads WHERE id = ?")
-                    .bind(upload_id)
-                    .fetch_optional(&state.db)
-                    .await?;
-            match row {
-                None => return Err(AppError::not_found("Upload nicht gefunden")),
-                Some((kind, status)) if kind != "build" || status != "complete" => {
-                    return Err(AppError::conflict(
-                        "Upload ist nicht abgeschlossen oder kein Build-Upload",
-                    ))
+        BuildSource::Upload { upload_id } => check_build_upload(state, upload_id).await?,
+        BuildSource::Uploads { files } => {
+            if files.is_empty() {
+                return Err(AppError::validation("Keine Dateien angegeben"));
+            }
+            let max = state.config.zip_limits.max_entries;
+            if files.len() > max {
+                return Err(AppError::validation(format!(
+                    "Zu viele Dateien ({} > {max})",
+                    files.len()
+                )));
+            }
+            let mut paths = HashSet::new();
+            let mut ids = HashSet::new();
+            for f in files {
+                if let Err(e) = vibe_source_protocol::safe_relative_path(&f.path) {
+                    return Err(AppError::validation(format!("Pfad `{}`: {e}", f.path)));
                 }
-                _ => {}
+                if !paths.insert(f.path.to_lowercase()) || !ids.insert(&f.upload_id) {
+                    return Err(AppError::validation(format!(
+                        "`{}` kommt doppelt vor",
+                        f.path
+                    )));
+                }
+                check_build_upload(state, &f.upload_id).await?;
             }
         }
         BuildSource::Url { url } => {
@@ -322,6 +370,22 @@ async fn validate_params(state: &AppState, p: &BuildImportParams) -> AppResult<(
         }
     }
     Ok(())
+}
+
+/// Der Upload muss fertig und für einen Build gedacht sein.
+async fn check_build_upload(state: &AppState, upload_id: &str) -> AppResult<()> {
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT kind, status FROM uploads WHERE id = ?")
+            .bind(upload_id)
+            .fetch_optional(&state.db)
+            .await?;
+    match row {
+        None => Err(AppError::not_found("Upload nicht gefunden")),
+        Some((kind, status)) if kind != "build" || status != "complete" => Err(AppError::conflict(
+            "Upload ist nicht abgeschlossen oder kein Build-Upload",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Fortschrittsmeldungen (gedrosselt) in die Datenbank schreiben.
@@ -516,7 +580,7 @@ struct Obtained {
     path: PathBuf,
     filename: String,
     origin: String,
-    consumed_upload: Option<String>,
+    consumed_uploads: Vec<String>,
 }
 
 async fn obtain_file(
@@ -547,7 +611,7 @@ async fn obtain_file(
                 path,
                 origin: format!("upload:{filename}"),
                 filename,
-                consumed_upload: Some(upload_id.clone()),
+                consumed_uploads: vec![upload_id.clone()],
             })
         }
         BuildSource::Url { url } => {
@@ -570,7 +634,7 @@ async fn obtain_file(
                 path,
                 filename,
                 origin: format!("url:{url}"),
-                consumed_upload: None,
+                consumed_uploads: vec![],
             })
         }
         BuildSource::Github { repo, asset_id } => {
@@ -608,12 +672,12 @@ async fn obtain_file(
                 path,
                 origin: format!("github:{repo}@{tag}/{}", asset.name),
                 filename: asset.name,
-                consumed_upload: None,
+                consumed_uploads: vec![],
             })
         }
-        BuildSource::GithubManifest { .. } => Err(AppError::internal(
-            "Manifest-Import läuft nicht über obtain_file",
-        )),
+        BuildSource::Uploads { .. } | BuildSource::GithubManifest { .. } => Err(
+            AppError::internal("Diese Quelle läuft nicht über obtain_file"),
+        ),
     }
 }
 
@@ -638,6 +702,137 @@ async fn hash_file(path: &Path) -> AppResult<(u64, String)> {
     .await
     .map_err(AppError::internal)?
     .map_err(Into::into)
+}
+
+/// Legt eine hochgeladene Datei im Blob-Speicher ab. Die Upload-Datei selbst bleibt liegen, solange der
+/// Import noch scheitern könnte.
+async fn store_upload(state: &AppState, src: &Path, work: &Path) -> AppResult<(u64, String)> {
+    let (size, sha) = hash_file(src).await?;
+    let copy = work.join("single");
+    tokio::fs::copy(src, &copy).await?;
+    state
+        .store
+        .put_file(&sha, &copy, size)
+        .await
+        .map_err(AppError::internal)?;
+    register_blob(state, &sha, size).await?;
+    Ok((size, sha))
+}
+
+/// Speichert mehrere Uploads als Einzeldateien.
+async fn store_uploads(
+    state: &AppState,
+    files: &[UploadedFile],
+    platform: &str,
+    work: &Path,
+    progress: &Progress,
+) -> AppResult<Vec<ExtractedEntry>> {
+    let mut entries = Vec::with_capacity(files.len());
+    let mut total: u64 = 0;
+    for (i, f) in files.iter().enumerate() {
+        progress.report(
+            "store",
+            &format!("Speichere Datei {} von {} …", i + 1, files.len()),
+            i as u64,
+            Some(files.len() as u64),
+            false,
+        );
+        let src = crate::admin::uploads::upload_path(state, &f.upload_id);
+        if !src.exists() {
+            return Err(AppError::not_found(format!(
+                "Upload-Datei für `{}` fehlt",
+                f.path
+            )));
+        }
+        total += tokio::fs::metadata(&src).await?.len();
+        if total > state.config.zip_limits.max_total_bytes {
+            return Err(AppError::too_large(format!(
+                "Die Dateien sind zusammen größer als das Limit von {} MB",
+                state.config.zip_limits.max_total_bytes >> 20
+            )));
+        }
+        let (size, sha256) = store_upload(state, &src, work).await?;
+        entries.push(ExtractedEntry {
+            executable: !platform.starts_with("windows-") && zipx::looks_executable(&f.path),
+            path: f.path.clone(),
+            size,
+            sha256,
+        });
+    }
+    Ok(entries)
+}
+
+/// Legt `new` über die Dateien des Ausgangs-Builds. Pfade werden ohne Groß-/Kleinschreibung verglichen;
+/// bei Treffern bleiben Schreibweise und Ausführbar-Bit des Originals.
+fn overlay(base: Vec<ExtractedEntry>, new: Vec<ExtractedEntry>) -> Vec<ExtractedEntry> {
+    let mut out = base;
+    let index: HashMap<String, usize> = out
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.path.to_lowercase(), i))
+        .collect();
+    for e in new {
+        match index.get(&e.path.to_lowercase()) {
+            Some(&i) => {
+                out[i].size = e.size;
+                out[i].sha256 = e.sha256;
+                out[i].executable |= e.executable;
+            }
+            None => out.push(e),
+        }
+    }
+    out
+}
+
+/// Startkonfiguration des neuesten Builds dieser Plattform – ein hochgeladenes Update behält sie, wenn
+/// es die Startdatei noch gibt.
+async fn previous_launch(
+    state: &AppState,
+    game_id: &str,
+    platform: &str,
+) -> AppResult<Option<LaunchConfig>> {
+    let id: Option<(i64,)> = sqlx::query_as(
+        "SELECT b.id FROM builds b JOIN versions v ON v.id = b.version_id WHERE v.game_id = ? AND b.platform = ? \
+         ORDER BY COALESCE(v.released_at, v.created_at) DESC, b.id DESC LIMIT 1",
+    )
+    .bind(game_id)
+    .bind(platform)
+    .fetch_optional(&state.db)
+    .await?;
+    Ok(match id {
+        Some((id,)) => Some(load_base(state, id).await?.1),
+        None => None,
+    })
+}
+
+async fn load_base(
+    state: &AppState,
+    build_id: i64,
+) -> AppResult<(Vec<ExtractedEntry>, LaunchConfig)> {
+    let row: BuildRow = sqlx::query_as(&format!(
+        "SELECT {} FROM builds WHERE id = ?",
+        crate::model::BUILD_COLS
+    ))
+    .bind(build_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::not_found("Ausgangs-Build nicht gefunden"))?;
+    let files: Vec<FileRow> = sqlx::query_as(
+        "SELECT build_id, path, size, sha256, executable FROM build_files WHERE build_id = ?",
+    )
+    .bind(build_id)
+    .fetch_all(&state.db)
+    .await?;
+    let entries = files
+        .into_iter()
+        .map(|f| ExtractedEntry {
+            path: f.path,
+            size: f.size as u64,
+            sha256: f.sha256,
+            executable: f.executable,
+        })
+        .collect();
+    Ok((entries, row.launch()))
 }
 
 async fn run_build_import(
@@ -693,14 +888,38 @@ async fn run_build_import(
             "reusedFiles": imported.reused_files,
         }));
     }
-    let obtained = obtain_file(state, p, work, progress).await?;
+    let base = match p.base_build_id {
+        Some(id) => Some(load_base(state, id).await?),
+        None => None,
+    };
+    let (obtained, uploaded) = match &p.source {
+        BuildSource::Uploads { files } => {
+            let entries = store_uploads(state, files, &p.platform, work, progress).await?;
+            let filename = files[0].path.clone();
+            let origin = match files.len() {
+                1 => format!("upload:{filename}"),
+                n => format!("upload:{n} Dateien"),
+            };
+            let obtained = Obtained {
+                path: PathBuf::new(),
+                filename,
+                origin,
+                consumed_uploads: files.iter().map(|f| f.upload_id.clone()).collect(),
+            };
+            (obtained, Some(entries))
+        }
+        _ => (obtain_file(state, p, work, progress).await?, None),
+    };
     let is_zip = match p.format {
+        _ if uploaded.is_some() => false,
         BuildFormat::Zip => true,
         BuildFormat::File => false,
         BuildFormat::Auto => zipx::looks_like_zip(&obtained.path),
     };
 
-    let mut entries: Vec<ExtractedEntry> = if is_zip {
+    let mut entries: Vec<ExtractedEntry> = if let Some(entries) = uploaded {
+        entries
+    } else if is_zip {
         progress.report("extract", "Entpacke …", 0, None, true);
         let st = state.clone();
         let archive = obtained.path.clone();
@@ -737,21 +956,7 @@ async fn run_build_import(
         .map_err(|e| AppError::validation(e.0))?
     } else {
         progress.report("store", "Speichere Datei …", 0, None, true);
-        let (size, sha) = hash_file(&obtained.path).await?;
-        // Upload-Dateien nicht verschieben, solange der Import scheitern könnte → kopieren
-        let src = if obtained.consumed_upload.is_some() {
-            let copy = work.join("single");
-            tokio::fs::copy(&obtained.path, &copy).await?;
-            copy
-        } else {
-            obtained.path.clone()
-        };
-        state
-            .store
-            .put_file(&sha, &src, size)
-            .await
-            .map_err(AppError::internal)?;
-        register_blob(state, &sha, size).await?;
+        let (size, sha) = store_upload(state, &obtained.path, work).await?;
         vec![ExtractedEntry {
             path: zipx::sanitize_filename(&obtained.filename),
             size,
@@ -759,8 +964,20 @@ async fn run_build_import(
             executable: !p.platform.starts_with("windows-"),
         }]
     };
-    if is_zip {
-        zipx::strip_common_root(&mut entries);
+    let mut base_launch = None;
+    match base {
+        Some((files, launch)) => {
+            // Bei Teil-Updates kann ein einzelner Ordner Teil des Spiels sein (`data/…`)
+            if is_zip {
+                zipx::strip_to_match(&mut entries, &files);
+            }
+            entries = overlay(files, entries);
+            base_launch = Some(launch);
+        }
+        None if is_zip => {
+            zipx::strip_common_root(&mut entries);
+        }
+        None => {}
     }
     entries.sort_by(|a, b| a.path.cmp(&b.path));
 
@@ -785,9 +1002,15 @@ async fn run_build_import(
         &entries,
         &[&p.game_id, &title, &archive_stem, &archive_hint],
     );
-    let launch_suggested = p.launch.is_none() && suggested.is_some();
-    let launch = match &p.launch {
-        Some(l) => l.clone(),
+    let mut given = p.launch.clone().or(base_launch);
+    if given.is_none() && p.create_version.is_some() && !obtained.consumed_uploads.is_empty() {
+        given = previous_launch(state, &p.game_id, &p.platform)
+            .await?
+            .filter(|l| entries.iter().any(|e| e.path == l.executable));
+    }
+    let launch_suggested = given.is_none() && suggested.is_some();
+    let launch = match given {
+        Some(l) => l,
         None => LaunchConfig {
             executable: suggested.clone().unwrap_or_else(|| entries[0].path.clone()),
             ..Default::default()
@@ -824,7 +1047,7 @@ async fn run_build_import(
     );
     let (build_id, version_id) = save_build(state, p, &build, &obtained.origin).await?;
 
-    if let Some(upload_id) = &obtained.consumed_upload {
+    for upload_id in &obtained.consumed_uploads {
         crate::admin::uploads::delete_upload(state, upload_id).await;
     }
     tracing::debug!(job = job_id, files = build.files.len(), "Build gespeichert");

@@ -453,6 +453,7 @@ pub async fn import_release_for_link(
         format: Default::default(),
         launch: None,
         replace: false,
+        base_build_id: None,
         create_version: Some(NewVersion {
             title: release
                 .name

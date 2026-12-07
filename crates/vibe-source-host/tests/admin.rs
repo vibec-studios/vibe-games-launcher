@@ -623,3 +623,207 @@ async fn versions_and_builds_crud() {
         StatusCode::NO_CONTENT
     );
 }
+
+/// Die Admin-UI braucht `launch.args`/`env` auch dann, wenn sie leer sind.
+#[tokio::test]
+async fn launch_config_is_complete() {
+    let mut t = TestHost::new().await;
+    t.login().await;
+    t.game_with_version("g", "1.0.0").await;
+    let job = t
+        .import_zip(
+            "g",
+            "1.0.0",
+            "windows-x86_64",
+            &make_zip(&[("G.exe", b"MZ")]),
+        )
+        .await;
+    let expected = json!({ "executable": "G.exe", "args": [], "workingDir": null, "env": {} });
+    let versions = t
+        .admin(Method::GET, "/admin/api/games/g/versions", None)
+        .await
+        .json();
+    assert_eq!(versions["items"][0]["builds"][0]["launch"], expected);
+    let b = t
+        .admin(
+            Method::GET,
+            &format!("/admin/api/builds/{}", job["result"]["buildId"]),
+            None,
+        )
+        .await
+        .json();
+    assert_eq!(b["launch"], expected);
+}
+
+#[tokio::test]
+async fn upload_updates() {
+    let mut t = TestHost::new().await;
+    t.login().await;
+    t.game_with_version("g", "1.0.0").await;
+    let job = t
+        .import_zip(
+            "g",
+            "1.0.0",
+            "windows-x86_64",
+            &make_zip(&[
+                ("Spiel.exe", b"MZ1"),
+                ("data/a.pck", b"a1"),
+                ("data/b.pck", b"b1"),
+            ]),
+        )
+        .await;
+    let base = job["result"]["buildId"].as_i64().unwrap();
+    t.admin(
+        Method::PATCH,
+        &format!("/admin/api/builds/{base}"),
+        Some(json!({ "launch": { "executable": "Spiel.exe", "args": ["--x"] } })),
+    )
+    .await;
+
+    let files = |b: &serde_json::Value| -> Vec<(String, String)> {
+        b["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                (
+                    f["path"].as_str().unwrap().to_string(),
+                    f["sha256"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+    let run = async |version: &str, body: serde_json::Value| {
+        let r = t
+            .admin(
+                Method::POST,
+                &format!("/admin/api/games/g/versions/{version}/builds"),
+                Some(body),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::ACCEPTED, "{:?}", r.json());
+        let job = t.wait_job(r.json()["job"]["id"].as_str().unwrap()).await;
+        assert_eq!(job["status"], "succeeded", "{job}");
+        t.admin(
+            Method::GET,
+            &format!("/admin/api/builds/{}", job["result"]["buildId"]),
+            None,
+        )
+        .await
+        .json()
+    };
+
+    // Einzelne Dateien auf Basis der Vorversion (eine ersetzt, eine neu, eine leer)
+    let u1 = t.upload("build", "A.pck", b"a2", 1024).await;
+    let u2 = t.upload("build", "neu.txt", b"neu", 1024).await;
+    let u3 = t.upload("build", ".gdignore", b"", 1024).await;
+    let body = json!({
+        "platform": "windows-x86_64",
+        "baseBuildId": base,
+        "source": { "type": "uploads", "files": [
+            { "uploadId": u1["id"], "path": "data/A.pck" },
+            { "uploadId": u2["id"], "path": "neu.txt" },
+            { "uploadId": u3["id"], "path": "data/.gdignore" },
+        ] },
+        "createVersion": { "changelog": "- Fix", "publish": true, "releasedAt": "2099-01-01T00:00:00Z" },
+    });
+    let b = run("1.0.1", body.clone()).await;
+    assert_eq!(
+        files(&b),
+        vec![
+            ("Spiel.exe".into(), sha(b"MZ1")),
+            ("data/.gdignore".into(), sha(b"")),
+            ("data/a.pck".into(), sha(b"a2")),
+            ("data/b.pck".into(), sha(b"b1")),
+            ("neu.txt".into(), sha(b"neu")),
+        ]
+    );
+    assert_eq!(b["launch"]["args"], json!(["--x"]));
+    let v = t
+        .admin(Method::GET, "/admin/api/games/g/versions/1.0.1", None)
+        .await
+        .json();
+    assert_eq!(v["isLatest"], true);
+    assert_eq!(v["changelog"], "- Fix");
+
+    // Version gibt es jetzt schon
+    let r = t
+        .admin(
+            Method::POST,
+            "/admin/api/games/g/versions/1.0.1/builds",
+            Some(body),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+
+    // ZIP mit nur einem Ordner als Teil-Update
+    let z = t
+        .upload(
+            "build",
+            "patch.zip",
+            &make_zip(&[("data/b.pck", b"b3")]),
+            1024,
+        )
+        .await;
+    let b = run(
+        "1.0.2",
+        json!({
+            "platform": "windows-x86_64",
+            "baseBuildId": b["id"],
+            "source": { "type": "upload", "uploadId": z["id"] },
+            "createVersion": {},
+        }),
+    )
+    .await;
+    assert_eq!(b["fileCount"], 5);
+    assert!(files(&b).contains(&("data/b.pck".into(), sha(b"b3"))));
+    let v = t
+        .admin(Method::GET, "/admin/api/games/g/versions/1.0.2", None)
+        .await
+        .json();
+    assert_eq!(v["published"], false);
+
+    // Ganzes Spiel: nur die neuen Dateien, Startkonfiguration bleibt
+    let z = t
+        .upload(
+            "build",
+            "voll.zip",
+            &make_zip(&[("Spiel/Spiel.exe", b"MZ4"), ("Spiel/Aaa.exe", b"MZ")]),
+            1024,
+        )
+        .await;
+    let full = run(
+        "2.0.0",
+        json!({
+            "platform": "windows-x86_64",
+            "source": { "type": "upload", "uploadId": z["id"] },
+            "createVersion": { "publish": true },
+        }),
+    )
+    .await;
+    assert_eq!(full["fileCount"], 2);
+    assert_eq!(full["launch"]["executable"], "Spiel.exe");
+    assert_eq!(full["launch"]["args"], json!(["--x"]));
+
+    // Ungültig: Pfad nach außen, falsche Plattform – und es entsteht keine leere Version
+    for (path, platform) in [("../x", "windows-x86_64"), ("x", "linux-x86_64")] {
+        let u = t.upload("build", "x", b"x", 1024).await;
+        let r = t
+            .admin(
+                Method::POST,
+                "/admin/api/games/g/versions/1.0.3/builds",
+                Some(json!({
+                    "platform": platform,
+                    "baseBuildId": base,
+                    "source": { "type": "uploads", "files": [{ "uploadId": u["id"], "path": path }] },
+                    "createVersion": {},
+                })),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.json());
+    }
+    let r = t
+        .admin(Method::GET, "/admin/api/games/g/versions/1.0.3", None)
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}

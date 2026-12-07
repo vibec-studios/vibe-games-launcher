@@ -208,6 +208,48 @@ pub fn strip_common_root(entries: &mut [ExtractedEntry]) -> Option<String> {
     (!stripped.is_empty()).then(|| stripped.join("/"))
 }
 
+/// Teil-Update: schneidet so viele Wurzelordner ab, bis mindestens eine Datei zu `base` passt. Passt
+/// nichts, bleiben die Pfade, wie sie sind.
+pub fn strip_to_match(entries: &mut [ExtractedEntry], base: &[ExtractedEntry]) {
+    let known: HashSet<String> = base.iter().map(|e| e.path.to_lowercase()).collect();
+    let mut paths: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
+    loop {
+        if paths.iter().any(|p| known.contains(&p.to_lowercase())) {
+            for (e, p) in entries.iter_mut().zip(paths) {
+                e.path = p;
+            }
+            return;
+        }
+        let Some(root) = paths
+            .first()
+            .and_then(|p| p.split_once('/'))
+            .map(|(r, _)| format!("{r}/"))
+        else {
+            return;
+        };
+        let next: Option<Vec<String>> = paths
+            .iter()
+            .map(|p| p.strip_prefix(&root).map(str::to_string))
+            .collect();
+        match next {
+            Some(n) => paths = n,
+            None => return,
+        }
+    }
+}
+
+/// Sieht der Pfad nach einem Programm aus (Linux/macOS, wenn kein Ausführbar-Bit bekannt ist)?
+pub fn looks_executable(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    match name.rsplit_once('.') {
+        None => true,
+        Some((_, ext)) => matches!(
+            ext,
+            "x86_64" | "x86_32" | "arm64" | "aarch64" | "sh" | "appimage" | "command" | "run"
+        ),
+    }
+}
+
 fn norm(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -385,6 +427,20 @@ mod tests {
         let mut v = vec![e("dir/only.exe", 1, false)];
         assert_eq!(strip_common_root(&mut v).as_deref(), Some("dir"));
         assert_eq!(v[0].path, "only.exe");
+    }
+
+    #[test]
+    fn strips_to_match_base() {
+        let base = [e("Spiel.exe", 1, false), e("data/a.pck", 1, false)];
+        let run = |paths: &[&str]| {
+            let mut v: Vec<_> = paths.iter().map(|p| e(p, 1, false)).collect();
+            strip_to_match(&mut v, &base);
+            v.into_iter().map(|x| x.path).collect::<Vec<_>>()
+        };
+        assert_eq!(run(&["data/a.pck"]), ["data/a.pck"]);
+        assert_eq!(run(&["Spiel/data/A.pck"]), ["data/A.pck"]);
+        assert_eq!(run(&["x/spiel.exe", "x/neu.txt"]), ["spiel.exe", "neu.txt"]);
+        assert_eq!(run(&["mods/neu.pck"]), ["mods/neu.pck"]);
     }
 
     #[test]

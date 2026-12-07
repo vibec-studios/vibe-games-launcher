@@ -1,6 +1,6 @@
 //! Spiele, Galerie, Versionen und Builds.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -11,7 +11,7 @@ use vibe_source_protocol::{is_valid_id, is_valid_version, LaunchConfig, Link};
 
 use crate::admin::session::AdminSession;
 use crate::error::{AppError, AppResult};
-use crate::jobs::{self, BuildFormat, BuildImportParams, BuildSource};
+use crate::jobs::{self, BuildFormat, BuildImportParams, BuildSource, NewVersion};
 use crate::model::*;
 use crate::state::AppState;
 use crate::util::{self, ClientIp, JsonBody, PathParams};
@@ -665,6 +665,28 @@ async fn touch_game(state: &AppState, id: &str) -> AppResult<()> {
 // ---------------------------------------------------------------------------------------------
 // Versionen
 
+/// [`LaunchConfig`] mit allen Feldern: Im öffentlichen Manifest entfallen leere Werte, die Admin-UI
+/// verlässt sich dagegen auf `args` und `env`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LaunchDto {
+    executable: String,
+    args: Vec<String>,
+    working_dir: Option<String>,
+    env: BTreeMap<String, String>,
+}
+
+impl From<LaunchConfig> for LaunchDto {
+    fn from(l: LaunchConfig) -> Self {
+        LaunchDto {
+            executable: l.executable,
+            args: l.args,
+            working_dir: l.working_dir,
+            env: l.env,
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BuildDto {
@@ -673,7 +695,7 @@ pub(crate) struct BuildDto {
     platform: String,
     size: i64,
     file_count: i64,
-    launch: LaunchConfig,
+    launch: LaunchDto,
     origin: Option<String>,
     created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -718,7 +740,7 @@ async fn build_dto(state: &AppState, b: BuildRow, with_files: bool) -> AppResult
         None
     };
     Ok(BuildDto {
-        launch: b.launch(),
+        launch: b.launch().into(),
         id: b.id,
         version_id: b.version_id,
         platform: b.platform,
@@ -1055,6 +1077,11 @@ pub(crate) struct CreateBuild {
     launch: Option<LaunchConfig>,
     #[serde(default)]
     replace: bool,
+    #[serde(default)]
+    base_build_id: Option<i64>,
+    /// Version erst mit dem fertigen Build anlegen (sie darf noch nicht existieren).
+    #[serde(default)]
+    create_version: Option<NewVersion>,
 }
 
 pub(crate) async fn create_build(
@@ -1064,7 +1091,37 @@ pub(crate) async fn create_build(
     PathParams((id, version)): PathParams<(String, String)>,
     JsonBody(b): JsonBody<CreateBuild>,
 ) -> AppResult<Response> {
-    get_version_row(&state, &id, &version).await?;
+    let create_version = match b.create_version {
+        None => {
+            get_version_row(&state, &id, &version).await?;
+            None
+        }
+        Some(nv) => {
+            get_game_row(&state, &id).await?;
+            let exists: Option<(i64,)> =
+                sqlx::query_as("SELECT id FROM versions WHERE game_id = ? AND version = ?")
+                    .bind(&id)
+                    .bind(&version)
+                    .fetch_optional(&state.db)
+                    .await?;
+            if exists.is_some() {
+                return Err(AppError::conflict("Diese Version existiert bereits"));
+            }
+            let channel = clean(nv.channel).unwrap_or_else(|| "stable".into());
+            check_channel(&channel)?;
+            let title = clean(nv.title);
+            check_len("Titel", &title, 200)?;
+            let changelog = clean(nv.changelog);
+            check_len("Update-Log", &changelog, 100_000)?;
+            Some(NewVersion {
+                title,
+                changelog,
+                channel: Some(channel),
+                released_at: norm_time("releasedAt", nv.released_at)?,
+                publish: nv.publish,
+            })
+        }
+    };
     let params = BuildImportParams {
         game_id: id.clone(),
         version: version.clone(),
@@ -1073,7 +1130,8 @@ pub(crate) async fn create_build(
         format: b.format,
         launch: b.launch,
         replace: b.replace,
-        create_version: None,
+        base_build_id: b.base_build_id,
+        create_version,
         github_tag: None,
         github_link_id: None,
     };

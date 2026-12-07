@@ -204,6 +204,7 @@ sonst Anlagezeitpunkt, neueste zuerst). Über `PATCH /games/{id}` mit `latestOve
 ```
 
 - `source`: `{ type: "upload", uploadId }` (abgeschlossener Upload, siehe unten) ·
+  `{ type: "uploads", files: [{ uploadId, path }] }` (Einzeldateien mit Zielpfad, nichts wird entpackt) ·
   `{ type: "url", url }` (HTTPS-URL, ZIP oder Einzeldatei) · `{ type: "github", repo: "owner/name", assetId }` ·
   `{ type: "githubManifest", repo: "owner/name", releaseId, manifestAssetId }` (Einzeldateien laut
   Release-Manifest, siehe [GitHub](#github)).
@@ -212,6 +213,13 @@ sonst Anlagezeitpunkt, neueste zuerst). Über `PATCH /games/{id}` mit `latestOve
 - `launch`: optional; fehlt es, wird die Startdatei vorgeschlagen (z. B. die einzige `.exe` im Wurzelordner) –
   bei `githubManifest` gilt dann die Startkonfiguration aus der `manifest.json`.
 - `replace`: vorhandenen Build derselben Plattform ersetzen (sonst `409 conflict`).
+- `baseBuildId`: optional, Teil-Update. Der neue Build übernimmt alle Dateien dieses Builds (gleiches Spiel,
+  gleiche Plattform); gelieferte Dateien ersetzen gleichnamige oder kommen dazu. Die Startkonfiguration wird
+  übernommen, wenn `launch` fehlt. Nicht mit `githubManifest`.
+- `createVersion`: optional, `{ title?, changelog?, channel?, releasedAt?, publish? }`. Legt die Version zusammen
+  mit dem fertigen Build an; schlägt der Import fehl, entsteht keine leere Version. Gibt es die Version schon:
+  `409 conflict`. Ohne diesen Block muss sie existieren. Bei Uploads ohne `launch` gilt die Startkonfiguration
+  des neuesten Builds der Plattform weiter, sofern dessen Startdatei noch dabei ist.
 - ZIPs werden geprüft (Pfad-Traversal, Symlinks, Zip-Bomb: Gesamtgröße/Anzahl/Verhältnis), ein gemeinsamer
   Wurzelordner wird abgeschnitten, jede Datei landet inhaltsadressiert (SHA-256) im Blob-Speicher.
 

@@ -137,7 +137,8 @@ pub(crate) async fn create(
         "media" => state.config.max_media_bytes,
         _ => return Err(AppError::validation("kind muss `build` oder `media` sein")),
     };
-    if body.size == 0 {
+    // Spiele enthalten durchaus leere Dateien (z. B. `.gdignore`), leere Bilder sind immer ein Fehler
+    if body.size == 0 && body.kind == "media" {
         return Err(AppError::validation("Leere Datei"));
     }
     if body.size > limit {

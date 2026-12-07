@@ -258,3 +258,79 @@ export class ChunkedUpload {
     this.onProgress({ uploaded, hashed: this.hashedUpTo, total: this.file.size, rate, phase });
   }
 }
+
+// ---------------------------------------------------------------------------
+// Mehrere Dateien
+// ---------------------------------------------------------------------------
+
+const PARALLEL = 3;
+
+/** Lädt mehrere Dateien hoch (wenige gleichzeitig) und lässt sich anhalten und fortsetzen. */
+export class UploadQueue {
+  private readonly items: { upload: ChunkedUpload; done: number; id: string | null }[];
+  private readonly total: number;
+  private readonly onProgress: (p: UploadProgress) => void;
+  private samples: { t: number; bytes: number }[] = [];
+  private stopped = false;
+
+  constructor(files: File[], chunkBytes: number, onProgress: (p: UploadProgress) => void) {
+    this.onProgress = onProgress;
+    this.total = files.reduce((n, f) => n + f.size, 0);
+    this.items = files.map((file, i) => ({
+      upload: new ChunkedUpload(file, "build", chunkBytes, (p) => {
+        this.items[i].done = p.uploaded;
+        this.emit();
+      }),
+      done: 0,
+      id: null,
+    }));
+  }
+
+  /** Upload-IDs in der Reihenfolge der Dateien. Fertige Dateien werden nicht erneut übertragen. */
+  async run(): Promise<string[]> {
+    this.stopped = false;
+    this.samples = [];
+    const open = this.items.filter((x) => x.id === null);
+    const worker = async () => {
+      for (let item = open.shift(); item; item = open.shift()) {
+        if (this.stopped) throw new DOMException("Abgebrochen", "AbortError");
+        item.id = (await item.upload.run()).id;
+      }
+    };
+    const failures: unknown[] = [];
+    await Promise.all(
+      Array.from({ length: PARALLEL }, () =>
+        worker().catch((err) => {
+          failures.push(err);
+          this.cancel();
+        }),
+      ),
+    );
+    if (failures.length) throw failures[0];
+    return this.items.map((x) => x.id!);
+  }
+
+  cancel(): void {
+    this.stopped = true;
+    for (const x of this.items) if (x.id === null) x.upload.cancel();
+  }
+
+  /** Verwirft alles auf dem Server (den Rest räumt er nach 24 h selbst auf). */
+  async discard(): Promise<void> {
+    this.cancel();
+    for (const x of this.items) {
+      if (x.id !== null) await api.uploads.remove(x.id).catch(() => undefined);
+      else await x.upload.discard();
+    }
+  }
+
+  private emit(): void {
+    const uploaded = this.items.reduce((n, x) => n + x.done, 0);
+    const now = performance.now();
+    this.samples.push({ t: now, bytes: uploaded });
+    while (this.samples.length > 2 && now - this.samples[0].t > 10_000) this.samples.shift();
+    const dt = (now - this.samples[0].t) / 1000;
+    const rate = dt > 0.5 ? Math.max(0, (uploaded - this.samples[0].bytes) / dt) : 0;
+    this.onProgress({ uploaded, hashed: uploaded, total: this.total, rate, phase: "uploading" });
+  }
+}

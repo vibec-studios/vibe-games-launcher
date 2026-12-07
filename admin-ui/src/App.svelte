@@ -4,6 +4,7 @@
   import ConfirmHost from "./components/ConfirmHost.svelte";
   import Toasts from "./components/Toasts.svelte";
   import Loading from "./components/Loading.svelte";
+  import ErrorBox from "./components/ErrorBox.svelte";
   import Icon from "./components/Icon.svelte";
   import Login from "./pages/Login.svelte";
   import Overview from "./pages/Overview.svelte";
@@ -84,7 +85,13 @@
   {@const Page = route.def.component as Component<PageProps>}
   <Layout>
     {#key route.def.pattern + "|" + (route.params.id ?? "")}
-      <Page params={route.params} />
+      <!-- Ohne Grenze bliebe bei einem Anzeigefehler einfach der letzte Ladezustand stehen. -->
+      <svelte:boundary onerror={(err) => console.error(err)}>
+        <Page params={route.params} />
+        {#snippet failed(error, reset)}
+          <ErrorBox {error} onretry={reset} />
+        {/snippet}
+      </svelte:boundary>
     {/key}
   </Layout>
 {/if}

@@ -8,6 +8,7 @@
   import Markdown from "../../components/Markdown.svelte";
   import VersionDialog from "../../components/build/VersionDialog.svelte";
   import AddBuildDialog from "../../components/build/AddBuildDialog.svelte";
+  import UpdateDialog from "../../components/build/UpdateDialog.svelte";
   import LaunchDialog from "../../components/build/LaunchDialog.svelte";
   import { api, type Build, type Game, type Version } from "../../lib/api";
   import type { Resource } from "../../lib/resource.svelte";
@@ -24,6 +25,7 @@
   }: { game: Game; versions: Resource<Version[]>; onchanged: () => Promise<void> } = $props();
 
   let versionDialog = $state(false);
+  let updateDialog = $state(false);
   let editing = $state<Version | null>(null);
   let buildDialog = $state(false);
   let buildFor = $state<Version | null>(null);
@@ -52,6 +54,7 @@
 
   function editLaunch(id: number) {
     buildDialog = false;
+    updateDialog = false;
     launchBuildId = id;
     launchDialog = true;
   }
@@ -115,7 +118,12 @@
 <div class="stack">
   <div class="row-between">
     <p class="muted">Neueste zuerst. Der Launcher bietet immer die aktuelle Version des gewählten Kanals an.</p>
-    <button type="button" class="btn btn-primary" onclick={newVersion}><Icon name="plus" /> Neue Version</button>
+    <div class="row">
+      <button type="button" class="btn" onclick={newVersion}><Icon name="plus" /> Leere Version</button>
+      <button type="button" class="btn btn-primary" onclick={() => (updateDialog = true)} data-testid="upload-update">
+        <Icon name="upload" /> Update hochladen
+      </button>
+    </div>
   </div>
 
   {#if versions.loading && !versions.data}
@@ -127,10 +135,10 @@
       <EmptyState
         icon="tag"
         title="Noch keine Versionen"
-        text="Lege eine Version an und füge Builds für die gewünschten Plattformen hinzu – oder importiere direkt aus einem GitHub-Release."
+        text="Lade ein ZIP oder die Spieldateien hoch – oder importiere direkt aus einem GitHub-Release."
       >
         {#snippet actions()}
-          <button type="button" class="btn btn-primary" onclick={newVersion}><Icon name="plus" /> Neue Version</button>
+          <button type="button" class="btn btn-primary" onclick={() => (updateDialog = true)}><Icon name="upload" /> Dateien hochladen</button>
           <a class="btn" href={href(`/games/${game.id}/github`)}><Icon name="github" /> Aus GitHub importieren</a>
         {/snippet}
       </EmptyState>
@@ -249,6 +257,7 @@
 </div>
 
 <VersionDialog bind:open={versionDialog} gameId={game.id} version={editing} existing={versionNames} onsaved={onVersionSaved} />
+<UpdateDialog bind:open={updateDialog} gameId={game.id} versions={list} onfinished={onchanged} oneditlaunch={editLaunch} />
 <AddBuildDialog
   bind:open={buildDialog}
   gameId={game.id}
