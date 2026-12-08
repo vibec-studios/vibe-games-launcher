@@ -257,7 +257,7 @@ geprüft (`400 validation_failed` bei Abweichung). Nicht verwendete Uploads werd
 ## Speicher
 
 - `GET /admin/api/storage` →
-  `{ backend: "local"|"s3", blobCount, blobBytes, referencedCount, referencedBytes, unreferencedCount, unreferencedBytes, mediaCount, mediaBytes, uploads: { count, bytes }, games: [{ gameId, title, fileCount, bytes }], lastGc: { at, deletedBlobs, freedBytes, deletedMedia, prunedVersions } | null, gcGraceHours, gcIntervalMinutes, retention: { enabled, keepVersions } }`
+  `{ backend: "local"|"s3", blobCount, blobBytes, referencedCount, referencedBytes, unreferencedCount, unreferencedBytes, mediaCount, mediaBytes, uploads: { count, bytes }, games: [{ gameId, title, fileCount, bytes }], lastGc: { at, deletedBlobs, freedBytes, deletedMedia, prunedVersions } | null, gcGraceHours, gcIntervalMinutes, retention: { enabled, keepVersions }, cdn: CdnStatus | null }`
 - `POST /admin/api/storage/gc` → `{ deletedBlobs, freedBytes, deletedMedia, prunedVersions, pruneSkipped }`
   (unreferenzierte Blobs, die älter als die Schonfrist sind; laufende Uploads/Jobs bleiben unberührt). Ist
   `retention` eingeschaltet, fallen vorher alte Versionen weg; `pruneSkipped`: nicht, weil gerade ein Import läuft.
@@ -268,6 +268,10 @@ geprüft (`400 validation_failed` bei Abweichung). Nicht verwendete Uploads werd
   GitHub-Auto-Import holt ihn nicht zurück.
 - `GET /admin/api/storage/retention/preview?keepVersions=` → `{ builds: [{ gameId, title, version, channel, platform }], bytes }`
   (was jetzt gelöscht würde; `bytes` ohne Dateien, die andere Builds noch nutzen).
+- `PUT /admin/api/storage/cdn/{gameId}` `{ enabled }` → `CdnStatus` (Download-Speicher für ein Spiel ein-/ausschalten).
+  `CdnStatus`: `{ healthy, error, bytes, unusedBytes, uploading, uploadBytes, games: [{ gameId, title, enabled, versions: [{ version, channel, platform }], bytes, readyBytes }] }`,
+  `null` ohne `CDN_BUCKET`. `versions` ist je Plattform die neueste veröffentlichte Version, egal in welchem Kanal.
+  `unusedBytes` wird etwa eine Stunde nach dem Ablösen gelöscht.
 
 ## GitHub
 

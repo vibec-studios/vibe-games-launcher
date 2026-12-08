@@ -372,8 +372,42 @@ pub(crate) async fn storage(
         "gcGraceHours": state.config.gc_grace_hours,
         "gcIntervalMinutes": state.config.gc_interval_minutes,
         "retention": retention::load(&state).await?,
+        "cdn": crate::cdn::status(&state).await?,
     }))
     .into_response())
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CdnBody {
+    enabled: bool,
+}
+
+/// Download-Speicher für ein Spiel ein- oder ausschalten.
+pub(crate) async fn put_cdn(
+    State(state): State<AppState>,
+    s: AdminSession,
+    ip: ClientIp,
+    PathParams(id): PathParams<String>,
+    JsonBody(b): JsonBody<CdnBody>,
+) -> AppResult<Response> {
+    let r = sqlx::query("UPDATE games SET cdn = ? WHERE id = ?")
+        .bind(b.enabled)
+        .bind(&id)
+        .execute(&state.db)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::not_found("Spiel nicht gefunden"));
+    }
+    state
+        .audit(
+            s.actor(),
+            "storage.cdn",
+            Some(&id),
+            json!({ "enabled": b.enabled }),
+            ip.to_opt_string(),
+        )
+        .await;
+    Ok(axum::Json(crate::cdn::status(&state).await?).into_response())
 }
 
 fn check_keep(keep: u32) -> AppResult<()> {

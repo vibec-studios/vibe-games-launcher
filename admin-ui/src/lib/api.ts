@@ -259,6 +259,29 @@ export interface StorageInfo {
   /** 0 = keine regelmäßige Bereinigung */
   gcIntervalMinutes: number;
   retention: Retention;
+  /** null = kein Download-Speicher eingerichtet */
+  cdn: CdnStatus | null;
+}
+
+export interface CdnGame {
+  gameId: string;
+  title: string;
+  enabled: boolean;
+  /** neueste Version je Plattform */
+  versions: { version: string; channel: string; platform: string }[];
+  bytes: number;
+  readyBytes: number;
+}
+
+/** Download-Speicher (R2/S3) */
+export interface CdnStatus {
+  healthy: boolean;
+  error: string | null;
+  bytes: number;
+  unusedBytes: number;
+  uploading: boolean;
+  uploadBytes: number;
+  games: CdnGame[];
 }
 
 /** Automatisches Löschen alter Versionen */
@@ -709,6 +732,7 @@ export const api = {
     get: () => get<StorageInfo>("/storage"),
     gc: () => post<GcResult>("/storage/gc"),
     setRetention: (body: Retention) => put<Retention>("/storage/retention", body),
+    setCdn: (gameId: string, enabled: boolean) => put<CdnStatus | null>(`/storage/cdn/${enc(gameId)}`, { enabled }),
     retentionPreview: (keepVersions: number) => get<RetentionPreview>("/storage/retention/preview", { keepVersions }),
   },
 

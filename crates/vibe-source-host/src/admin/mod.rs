@@ -51,6 +51,7 @@ pub(crate) fn routes(state: AppState) -> Router {
             &a("/storage/retention/preview"),
             get(misc::retention_preview),
         )
+        .route(&a("/storage/cdn/{id}"), put(misc::put_cdn))
         .route(&a("/blobs/{sha}"), get(misc::download_blob))
         .route(
             &a("/access-keys"),

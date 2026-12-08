@@ -168,7 +168,8 @@ setzt zusätzlich:
 
 ## 4. Dateien
 
-- `GET /files/<sha256>` (bzw. die `url` aus dem Manifest) liefert den Inhalt.
+- `GET /files/<sha256>` (bzw. die `url` aus dem Manifest) liefert den Inhalt, entweder direkt oder über eine
+  Umleitung (`307`) auf einen anderen Host. Dorthin darf kein `Authorization`-Header mitgeschickt werden.
 - Server MÜSSEN `Range: bytes=<start>-[<end>]` unterstützen (`206 Partial Content`, `Content-Range`,
   `Accept-Ranges: bytes`; `416` bei ungültigem Bereich) – darauf beruhen Pause/Fortsetzen.
 - `HEAD` SOLL unterstützt werden. `Content-Length` MUSS gesetzt sein.

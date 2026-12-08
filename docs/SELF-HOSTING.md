@@ -63,6 +63,7 @@ Admin-API funktioniert trotzdem.
 | `MAX_UPLOAD_MB` | `8192` | Maximale Größe eines Uploads oder URL-/GitHub-Downloads |
 | `STORAGE` | `local` | `local` oder `s3` |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Region `auto` | Zugang zum S3-Speicher (bei R2: `https://<account>.r2.cloudflarestorage.com`) |
+| `CDN_ENDPOINT`, `CDN_BUCKET`, `CDN_REGION`, `CDN_ACCESS_KEY_ID`, `CDN_SECRET_ACCESS_KEY` | aus, Region `auto` | Zusätzlicher Download-Speicher (S3/R2), siehe [Speicher](#speicher) |
 | `CORS_ORIGINS` | alle (`*`) | Kommagetrennte Liste erlaubter Browser-Origins für die öffentlichen Endpunkte |
 | `TRUST_PROXY` | `false` | Client-IP aus `CF-Connecting-IP`/`X-Real-IP`/`X-Forwarded-For` übernehmen |
 | `RUST_LOG` | `info` | Log-Level, z. B. `info,vibe_source_host=debug` |
@@ -175,6 +176,22 @@ abgelaufene Schlüssel wirken sofort.
   nach `GC_GRACE_HOURS`. Unter **Speicher** kannst du sie auch manuell starten.
 - **Alte Versionen** löscht die Bereinigung nur, wenn du das unter **Speicher** einschaltest. Dann bleiben je
   Spiel, Kanal und Plattform die neuesten Versionen (Standard: 3).
+
+### Schnelle Downloads über R2/S3
+
+Bei wenig Upload-Bandbreite kann ein zusätzlicher Bucket die Downloads übernehmen. Der Server bleibt der
+Hauptspeicher und lädt die Dateien nur einmal dorthin hoch.
+
+1. Einen eigenen, **privaten** Bucket anlegen (bei Cloudflare R2 ist der ausgehende Verkehr kostenlos) und einen
+   Schlüssel mit Lese- und Schreibrecht nur für diesen Bucket erstellen.
+2. `CDN_ENDPOINT` (bei R2 `https://<account>.r2.cloudflarestorage.com`), `CDN_BUCKET`, `CDN_ACCESS_KEY_ID` und
+   `CDN_SECRET_ACCESS_KEY` setzen und den Server neu starten. Nicht mehrere Sources auf denselben Bucket richten.
+3. Unter **Speicher → Schnelle Downloads** die gewünschten Spiele einschalten.
+
+Im Bucket liegt je Spiel und Plattform nur die neueste veröffentlichte Version, auch wenn sie eine Beta ist.
+Überholte Dateien werden nach etwa einer Stunde gelöscht. Ältere Versionen liefert weiterhin der Server aus.
+Die Anmeldung für Downloads gilt unverändert: `/files/<sha256>` prüft den Zugriff und leitet dann auf einen zehn
+Minuten gültigen Link um. Ist der Bucket nicht erreichbar, kommen alle Downloads wieder vom Server.
 
 ## Backups
 

@@ -226,7 +226,19 @@ async fn get_file(
     method: Method,
     headers: HeaderMap,
 ) -> AppResult<Response> {
-    let size = file_preflight(&state, &headers, ip, &sha).await?;
+    let size = file_preflight(&state, &headers, ip.clone(), &sha).await?;
+    if method == Method::GET {
+        if let Some(link) = crate::cdn::link(&state, &headers, &ip, &sha, size).await {
+            return Ok((
+                StatusCode::TEMPORARY_REDIRECT,
+                [
+                    (header::LOCATION, link.as_str()),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+            )
+                .into_response());
+        }
+    }
     let cc = if is_protected(&state, Resource::File { sha256: &sha }) {
         "private, max-age=31536000, immutable"
     } else {

@@ -37,6 +37,7 @@
 mod admin;
 mod auth;
 mod catalog;
+mod cdn;
 mod config;
 mod db;
 mod error;
@@ -73,7 +74,7 @@ pub use auth::{
     AccessKeyAuth, AuthRejection, DownloadAuth, DownloadAuthMode, DownloadAuthRequest, Principal,
     Resource, ACCESS_KEY_PREFIX,
 };
-pub use config::{ConfigError, SourceHostConfig, StorageConfig, ZipLimits};
+pub use config::{CdnConfig, ConfigError, SourceHostConfig, StorageConfig, ZipLimits};
 pub use error::AppError;
 pub use gc::GcResult;
 pub use security::ADMIN_CSP;
@@ -135,7 +136,7 @@ pub struct SourceHost {
     state: state::AppState,
 }
 
-/// Laufende Hintergrund-Tasks (GitHub-Poller, Speicherbereinigung).
+/// Laufende Hintergrund-Tasks (GitHub-Poller, Speicherbereinigung, Download-Speicher).
 pub struct BackgroundTasks {
     token: CancellationToken,
     handles: Vec<JoinHandle<()>>,
@@ -164,6 +165,12 @@ impl SourceHost {
         let _ = std::fs::remove_dir_all(config.data_dir.join("tmp").join("jobs"));
         let db = db::open(&config.data_dir.join("source.db")).await?;
         let store = store::BlobStore::new(&config).map_err(HostError::Storage)?;
+        let cdn = config
+            .cdn
+            .as_ref()
+            .map(cdn::Cdn::new)
+            .transpose()
+            .map_err(HostError::Storage)?;
         let settings = db::load_settings(&db, &config).await?;
         let (download_auth, access_keys_enabled): (Option<Arc<dyn DownloadAuth>>, bool) =
             match options.download_auth {
@@ -209,6 +216,7 @@ impl SourceHost {
             admin_ui,
             db,
             store,
+            cdn,
             settings: RwLock::new(settings),
             download_auth,
             generation: AtomicU64::new(1),
@@ -299,7 +307,7 @@ impl SourceHost {
         }
     }
 
-    /// Startet GitHub-Poller, Speicherbereinigung und Upload-Aufräumen.
+    /// Startet GitHub-Poller, Speicherbereinigung, Upload-Aufräumen und den Abgleich des Download-Speichers.
     pub fn spawn_background(&self) -> BackgroundTasks {
         let token = self.state.shutdown.child_token();
         let mut handles = Vec::new();
@@ -338,6 +346,9 @@ impl SourceHost {
                     wait = Duration::from_secs(gc_minutes.clamp(10, 24 * 60) * 60);
                 }
             }));
+        }
+        if self.state.cdn.is_some() {
+            handles.push(tokio::spawn(cdn::run(self.state.clone(), token.clone())));
         }
         BackgroundTasks { token, handles }
     }

@@ -172,6 +172,7 @@ pub fn content_disposition(filename: &str) -> String {
 }
 
 /// Extraktor für die Client-IP (respektiert `trust_proxy` über den App-State).
+#[derive(Clone)]
 pub struct ClientIp(pub Option<IpAddr>);
 
 impl FromRequestParts<crate::state::AppState> for ClientIp {

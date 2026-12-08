@@ -2,6 +2,7 @@
   import Icon from "../components/Icon.svelte";
   import Loading from "../components/Loading.svelte";
   import ErrorBox from "../components/ErrorBox.svelte";
+  import CdnCard from "../components/CdnCard.svelte";
   import RetentionCard from "../components/RetentionCard.svelte";
   import DateTime from "../components/DateTime.svelte";
   import { api, type GcResult } from "../lib/api";
@@ -107,29 +108,32 @@
     </div>
 
     <div class="grid-main-side">
-      <section class="card-flush">
-        <div class="card-header">
-          <div>
-            <h3 class="section-title">Je Spiel</h3>
-            <p>Gemeinsam genutzte Dateien zählen bei jedem Spiel mit.</p>
+      <div class="stack">
+        <CdnCard cdn={s.cdn} />
+        <section class="card-flush">
+          <div class="card-header">
+            <div>
+              <h3 class="section-title">Je Spiel</h3>
+              <p>Gemeinsam genutzte Dateien zählen bei jedem Spiel mit.</p>
+            </div>
           </div>
-        </div>
-        {#if games.length === 0}
-          <p class="muted" style:padding="20px">Noch keine Spiele mit Builds.</p>
-        {:else}
-          <ul class="list">
-            {#each games as g (g.gameId)}
-              <li class="stack-sm">
-                <div class="row-between">
-                  <a href={href(`/games/${g.gameId}/files`)}>{g.title}</a>
-                  <span class="small muted num">{formatBytes(g.bytes)} · {formatNumber(g.fileCount)} Dateien</span>
-                </div>
-                <div class="progress"><div class="progress-bar" style:width="{(g.bytes / maxGame) * 100}%"></div></div>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
+          {#if games.length === 0}
+            <p class="muted" style:padding="20px">Noch keine Spiele mit Builds.</p>
+          {:else}
+            <ul class="list">
+              {#each games as g (g.gameId)}
+                <li class="stack-sm">
+                  <div class="row-between">
+                    <a href={href(`/games/${g.gameId}/files`)}>{g.title}</a>
+                    <span class="small muted num">{formatBytes(g.bytes)} · {formatNumber(g.fileCount)} Dateien</span>
+                  </div>
+                  <div class="progress"><div class="progress-bar" style:width="{(g.bytes / maxGame) * 100}%"></div></div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      </div>
 
       <div class="stack">
         <RetentionCard

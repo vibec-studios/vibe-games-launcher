@@ -58,6 +58,7 @@ pub struct StateInner {
     pub admin_ui: Option<Arc<dyn AdminUiAssets>>,
     pub db: SqlitePool,
     pub store: BlobStore,
+    pub cdn: Option<crate::cdn::Cdn>,
     pub settings: RwLock<SourceSettings>,
     pub download_auth: Option<Arc<dyn DownloadAuth>>,
     pub generation: AtomicU64,
@@ -121,6 +122,9 @@ impl AppState {
     /// Katalog-Cache verwerfen (nach jeder Änderung).
     pub fn invalidate_catalog(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
+        if let Some(cdn) = &self.cdn {
+            cdn.wake();
+        }
     }
 
     pub fn generation(&self) -> u64 {

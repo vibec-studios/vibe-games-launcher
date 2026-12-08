@@ -41,6 +41,30 @@ impl fmt::Debug for StorageConfig {
     }
 }
 
+/// Download-Speicher (S3-kompatibel, z. B. Cloudflare R2): Launcher laden die neueste Version eingeschalteter
+/// Spiele direkt von dort statt über die Leitung dieses Servers.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CdnConfig {
+    pub endpoint: Option<String>,
+    pub bucket: String,
+    pub region: String,
+    pub access_key_id: String,
+    pub secret_access_key: String,
+    /// So lange bleiben überholte Dateien noch liegen, damit laufende Downloads fertig werden.
+    pub unused_grace_secs: u64,
+}
+
+impl fmt::Debug for CdnConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CdnConfig")
+            .field("endpoint", &self.endpoint)
+            .field("bucket", &self.bucket)
+            .field("region", &self.region)
+            .field("credentials", &"<redacted>")
+            .finish()
+    }
+}
+
 /// Grenzen beim Entpacken von ZIP-Archiven (Schutz vor Zip-Bomben).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZipLimits {
@@ -76,6 +100,8 @@ pub struct SourceHostConfig {
     pub source_name: String,
     pub source_description: Option<String>,
     pub storage: StorageConfig,
+    /// Download-Speicher (`None` = alle Downloads laufen über diesen Server).
+    pub cdn: Option<CdnConfig>,
     /// Serverseitiges GitHub-Token (auch für private Repos). Wird nie an Clients oder Redirect-Hosts gegeben.
     pub github_token: Option<String>,
     /// Basis der GitHub-API (für Tests/GitHub Enterprise), Standard `https://api.github.com`.
@@ -116,6 +142,7 @@ impl fmt::Debug for SourceHostConfig {
             .field("source_id", &self.source_id)
             .field("source_name", &self.source_name)
             .field("storage", &self.storage)
+            .field("cdn", &self.cdn)
             .field(
                 "github_token",
                 &self.github_token.as_ref().map(|_| "<redacted>"),
@@ -154,6 +181,7 @@ impl SourceHostConfig {
             source_name: "Meine Spiele".into(),
             source_description: None,
             storage: StorageConfig::Local,
+            cdn: None,
             github_token: None,
             github_api_url: Url::parse("https://api.github.com/").expect("statische URL"),
             github_poll_minutes: 10,
@@ -178,7 +206,8 @@ impl SourceHostConfig {
     /// `DATA_DIR`, `PUBLIC_URL`, `SOURCE_ID`, `SOURCE_NAME`, `SOURCE_DESCRIPTION`, `ADMIN_USERNAME`,
     /// `ADMIN_PASSWORD`, `GITHUB_TOKEN`, `GITHUB_API_URL`, `GITHUB_POLL_MINUTES`, `GITHUB_WEBHOOK_SECRET`,
     /// `MAX_UPLOAD_MB`, `STORAGE` (`local`|`s3`), `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`,
-    /// `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `CORS_ORIGINS` (kommagetrennt), `TRUST_PROXY`,
+    /// `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `CDN_ENDPOINT`, `CDN_BUCKET`, `CDN_REGION`,
+    /// `CDN_ACCESS_KEY_ID`, `CDN_SECRET_ACCESS_KEY`, `CORS_ORIGINS` (kommagetrennt), `TRUST_PROXY`,
     /// `ADMIN_UI_DIR`, `GC_INTERVAL_MINUTES`, `GC_GRACE_HOURS`, `ZIP_MAX_EXTRACT_MB`, `ZIP_MAX_ENTRIES`.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
@@ -270,6 +299,19 @@ impl SourceHostConfig {
                 )))
             }
         };
+        if let Some(bucket) = var("CDN_BUCKET") {
+            let req = |k: &str| {
+                var(k).ok_or_else(|| ConfigError(format!("{k} fehlt (CDN_BUCKET ist gesetzt)")))
+            };
+            c.cdn = Some(CdnConfig {
+                endpoint: var("CDN_ENDPOINT"),
+                bucket,
+                region: var("CDN_REGION").unwrap_or_else(|| "auto".into()),
+                access_key_id: req("CDN_ACCESS_KEY_ID")?,
+                secret_access_key: req("CDN_SECRET_ACCESS_KEY")?,
+                unused_grace_secs: 3600,
+            });
+        }
         c.cors_origins = var("CORS_ORIGINS")
             .map(|v| {
                 v.split(',')
@@ -311,6 +353,9 @@ mod tests {
             ("S3_BUCKET", "b"),
             ("S3_ACCESS_KEY_ID", "k"),
             ("S3_SECRET_ACCESS_KEY", "s"),
+            ("CDN_BUCKET", "d"),
+            ("CDN_ACCESS_KEY_ID", "k"),
+            ("CDN_SECRET_ACCESS_KEY", "s"),
             ("CORS_ORIGINS", "https://a.de/, https://b.de"),
             ("TRUST_PROXY", "true"),
         ]
@@ -320,11 +365,18 @@ mod tests {
         assert_eq!(c.public_url.as_str(), "https://games.example.org/");
         assert_eq!(c.max_upload_bytes, 100 << 20);
         assert!(matches!(c.storage, StorageConfig::S3 { ref region, .. } if region == "auto"));
+        assert!(c
+            .cdn
+            .as_ref()
+            .is_some_and(|d| d.bucket == "d" && d.region == "auto"));
         assert_eq!(c.cors_origins, vec!["https://a.de", "https://b.de"]);
         assert!(c.trust_proxy && c.secure_cookies());
         assert!(!format!("{c:?}").contains("\"s\""));
         assert!(
             SourceHostConfig::from_lookup(|k| (k == "SOURCE_ID").then(|| "Bad ID".into())).is_err()
+        );
+        assert!(
+            SourceHostConfig::from_lookup(|k| (k == "CDN_BUCKET").then(|| "d".into())).is_err()
         );
     }
 }
