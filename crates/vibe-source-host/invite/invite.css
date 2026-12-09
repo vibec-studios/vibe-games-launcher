@@ -1,0 +1,92 @@
+:root {
+  color-scheme: light dark;
+  --accent: #0e7c86;
+  --accent-hover: #0b6a73;
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --border: #e3e6ea;
+  --text: #15181b;
+  --muted: #5c646d;
+  --warn-bg: #fdf6e3;
+  --warn-text: #7a5a00;
+  --error-bg: #fbeeec;
+  --error-text: #a93226;
+  --ok-bg: #e8f5ec;
+  --ok-text: #1e6b3a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #2bb3bf;
+    --accent-hover: #4cc4cf;
+    --bg: #111315;
+    --surface: #1a1d20;
+    --border: #2c3136;
+    --text: #e8ebee;
+    --muted: #9aa3ac;
+    --warn-bg: #3a3014;
+    --warn-text: #f0d78a;
+    --error-bg: #3c1f1b;
+    --error-text: #f2a79c;
+    --ok-bg: #173323;
+    --ok-text: #9edcb3;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.wrap { max-width: 520px; margin: 0 auto; padding: 40px 16px 64px; }
+.source { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; color: var(--muted); font-weight: 600; }
+.source img { width: 28px; height: 28px; border-radius: 6px; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 28px 24px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06);
+}
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.1rem; margin: 0 0 6px; }
+.eyebrow { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; font-weight: 700; color: var(--accent); margin: 0 0 6px; }
+.description { white-space: pre-line; margin: 0 0 16px; }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.games { list-style: none; padding: 0; margin: 16px 0 20px; display: grid; gap: 10px; }
+.games li { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.games img { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; flex: none; background: var(--border); }
+.games .ph { width: 48px; height: 48px; border-radius: 10px; flex: none; background: var(--border); }
+.games strong { display: block; }
+.games span { color: var(--muted); font-size: 0.85rem; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 8px 0 16px; }
+.tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; font: inherit; color: var(--muted); cursor: pointer; }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+form { display: grid; gap: 14px; }
+label { display: grid; gap: 6px; font-weight: 600; font-size: 0.9rem; }
+.hint { font-weight: 400; color: var(--muted); font-size: 0.8rem; }
+input, textarea {
+  font: inherit; font-weight: 400; color: var(--text); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; width: 100%;
+}
+input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+textarea { resize: vertical; }
+button.primary {
+  font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0;
+  border-radius: 8px; padding: 10px 14px; cursor: pointer;
+}
+button.primary:hover { background: var(--accent-hover); }
+button:disabled { opacity: 0.6; cursor: default; }
+.link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.who { margin: 8px 0 16px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.notice { margin: 0; padding: 10px 12px; border-radius: 8px; font-size: 0.9rem; }
+.notice.warn { background: var(--warn-bg); color: var(--warn-text); margin-bottom: 12px; }
+.notice.error { background: var(--error-bg); color: var(--error-text); }
+.status { padding: 14px 16px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.status p { margin: 0 0 6px; }
+.status.ok { background: var(--ok-bg); color: var(--ok-text); border-color: transparent; }
+.status.bad { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
+code { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 0.85em; word-break: break-all; }

@@ -40,6 +40,7 @@ mod catalog;
 mod cdn;
 mod config;
 mod db;
+mod early_access;
 mod error;
 mod gc;
 mod github;
@@ -249,12 +250,14 @@ impl SourceHost {
         let s = self.state.clone();
         let cors = self.public_cors();
         let public = public::routes(s.clone()).layer(cors);
+        let early_access = early_access::public_routes(s.clone());
         let hooks = Router::new()
             .route("/hooks/github", axum::routing::post(github::webhook))
             .layer(axum::extract::DefaultBodyLimit::max(10 << 20))
             .with_state(s.clone());
         Router::new()
             .merge(public)
+            .merge(early_access)
             .merge(admin::routes(s.clone()))
             .merge(hooks)
             .merge(extra)

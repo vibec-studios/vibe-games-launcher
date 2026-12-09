@@ -24,7 +24,12 @@
   </div>
   <div class="meta">
     <div class="title" title={game.title}>{game.title}</div>
-    <div class="source">{game.sourceName}</div>
+    <div class="source">
+      <span class="source-name">{game.sourceName}</span>
+      {#if game.earlyAccess}
+        <span class="chip accent ea" title="Nur für freigeschaltete Konten sichtbar" data-testid="game-tile-early-access">Early Access</span>
+      {/if}
+    </div>
     {#if status}
       <div class="status tone-{status.tone}" data-testid="game-tile-status">
         {#if status.progress !== undefined}
@@ -78,8 +83,23 @@
     text-overflow: ellipsis;
   }
   .source {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
     font-size: 12.5px;
     color: var(--text-faint);
+  }
+  .source-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ea {
+    flex-shrink: 0;
+    height: 18px;
+    padding: 0 6px;
+    font-size: 11px;
   }
   .status {
     margin-top: 6px;

@@ -4,7 +4,8 @@
 // Typen
 // ---------------------------------------------------------------------------
 
-export type Visibility = "draft" | "hidden" | "public";
+/** `early_access`: nur für freigeschaltete Mitglieder eines Early-Access-Programms */
+export type Visibility = "draft" | "hidden" | "public" | "early_access";
 export type AuthRequired = "none" | "downloads" | "all";
 
 export interface Media {
@@ -185,12 +186,14 @@ export interface Admin {
 }
 
 export interface Overview {
-  games: { total: number; public: number; hidden: number; draft: number };
+  games: { total: number; public: number; hidden: number; draft: number; earlyAccess?: number };
   versions: number;
   builds: number;
   storage: { blobCount: number; blobBytes: number };
   recentJobs: Job[];
   github: { links: number; autoLinks: number; lastPollAt: string | null };
+  /** offene Early-Access-Anfragen über alle Programme */
+  earlyAccess?: { pending: number };
 }
 
 export interface Settings {
@@ -424,6 +427,57 @@ export interface UserSession {
 }
 
 export type UserDetail = User & { sessions: UserSession[] };
+
+export type MemberStatus = "pending" | "approved" | "rejected";
+
+export interface EarlyAccessInvite {
+  id: string;
+  code: string;
+  /** vollständige Einladungs-URL */
+  url: string;
+  label: string | null;
+  maxUses: number | null;
+  uses: number;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  active: boolean;
+}
+
+export interface EarlyAccessProgram {
+  id: string;
+  name: string;
+  description: string | null;
+  games: { id: string; title: string; visibility: Visibility }[];
+  counts: Record<MemberStatus, number>;
+  invites: EarlyAccessInvite[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EarlyAccessMember {
+  principalId: string;
+  name: string | null;
+  status: MemberStatus;
+  message: string | null;
+  inviteId: string | null;
+  inviteLabel: string | null;
+  requestedAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+}
+
+export interface EarlyAccessProgramInput {
+  name: string;
+  description?: string | null;
+  gameIds: string[];
+}
+
+export interface EarlyAccessInviteInput {
+  label?: string | null;
+  maxUses?: number | null;
+  expiresAt?: string | null;
+}
 
 export interface Items<T> {
   items: T[];
@@ -753,6 +807,22 @@ export const api = {
       post<{ key: string; accessKey: AccessKey }>("/access-keys", { name, ...(expiresAt ? { expiresAt } : {}) }),
     revoke: (id: string) => post<AccessKey>(`/access-keys/${enc(id)}/revoke`),
     remove: (id: string) => del(`/access-keys/${enc(id)}`),
+  },
+
+  earlyAccess: {
+    list: () => get<{ programs: EarlyAccessProgram[]; pending: number }>("/early-access"),
+    get: (id: string) => get<EarlyAccessProgram>(`/early-access/${enc(id)}`),
+    create: (body: EarlyAccessProgramInput) => post<EarlyAccessProgram>("/early-access", body),
+    update: (id: string, body: Partial<EarlyAccessProgramInput>) => patch<EarlyAccessProgram>(`/early-access/${enc(id)}`, body),
+    remove: (id: string) => del(`/early-access/${enc(id)}`),
+    createInvite: (id: string, body: EarlyAccessInviteInput) =>
+      post<EarlyAccessInvite>(`/early-access/${enc(id)}/invites`, body),
+    revokeInvite: (id: string, inviteId: string) => del(`/early-access/${enc(id)}/invites/${enc(inviteId)}`),
+    members: (id: string, status?: MemberStatus) =>
+      get<{ members: EarlyAccessMember[] }>(`/early-access/${enc(id)}/members`, { status }),
+    decide: (id: string, principalId: string, status: Exclude<MemberStatus, "pending">) =>
+      put<EarlyAccessMember>(`/early-access/${enc(id)}/members/${enc(principalId)}`, { status }),
+    removeMember: (id: string, principalId: string) => del(`/early-access/${enc(id)}/members/${enc(principalId)}`),
   },
 
   users: {

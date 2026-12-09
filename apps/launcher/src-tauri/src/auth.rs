@@ -165,6 +165,16 @@ impl AuthManager {
         matches!(self.secret_get(&ctx.base, "refresh").await, Ok(Some(_)))
     }
 
+    /// Liegen Anmeldedaten vor, die [`Self::bearer`] für `ctx` senden würde (Schlüssel bzw.
+    /// Refresh-Token)? Anders als [`Self::is_signed_in`] ohne Blick auf die Anzeige-Daten.
+    pub async fn has_credentials(&self, ctx: &SourceCtx) -> bool {
+        match ctx.auth.mode {
+            AuthMode::None => false,
+            AuthMode::Key => self.has_key(ctx).await,
+            AuthMode::Account => self.has_refresh(ctx).await,
+        }
+    }
+
     /// Hat die Oberfläche Anmeldedaten für diese Source?
     pub async fn is_signed_in(&self, ctx: &SourceCtx) -> bool {
         match ctx.auth.mode {

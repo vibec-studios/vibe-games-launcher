@@ -41,6 +41,15 @@
 {:else if overview.data}
   {@const o = overview.data}
   <div class="stack-lg">
+    {#if o.earlyAccess?.pending}
+      <div class="alert alert-info">
+        <Icon name="ticket" />
+        <span class="grow">
+          {o.earlyAccess.pending === 1 ? "1 offene Anfrage" : `${formatNumber(o.earlyAccess.pending)} offene Anfragen`} für Early Access.
+        </span>
+        <a class="btn btn-sm" href={href("/early-access")}>Ansehen</a>
+      </div>
+    {/if}
     <div class="grid-4">
       <a class="card stat" href={href("/games")} style:color="inherit" style:text-decoration="none">
         <span class="stat-label">Spiele</span>
@@ -48,7 +57,7 @@
         <span class="stat-sub">
           {formatNumber(o.games.public)} öffentlich · {formatNumber(o.games.hidden)} versteckt · {formatNumber(
             o.games.draft,
-          )} Entwurf
+          )} Entwurf{#if o.games.earlyAccess}&nbsp;· {formatNumber(o.games.earlyAccess)} Early Access{/if}
         </span>
       </a>
       <div class="card stat">

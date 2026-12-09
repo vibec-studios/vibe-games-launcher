@@ -38,6 +38,8 @@ pub struct LibraryGame {
     pub supported: bool,
     /// Spiel steht (noch) im Katalog der Source.
     pub listed: bool,
+    /// Spiel im Early Access (nur für freigeschaltete Konten sichtbar).
+    pub early_access: bool,
     pub needs_auth: bool,
     pub running: bool,
     /// Beenden wurde angefordert, der Prozess läuft aber noch.

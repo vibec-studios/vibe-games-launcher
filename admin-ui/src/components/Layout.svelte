@@ -1,9 +1,10 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import Icon from "./Icon.svelte";
   import { href, router } from "../lib/router.svelte";
   import { session, logout } from "../lib/session.svelte";
   import { theme, cycleTheme } from "../lib/theme.svelte";
+  import { earlyAccess, refreshEarlyAccessPending } from "../lib/earlyAccess.svelte";
 
   let { children }: { children: Snippet } = $props();
 
@@ -13,6 +14,8 @@
     path: string;
     label: string;
     icon: string;
+    /** kleine Zahl rechts, z. B. offene Anfragen */
+    badge?: number;
   }
 
   const sections = $derived.by(() => {
@@ -20,6 +23,7 @@
     const access: NavItem[] = [];
     if (meta?.features.accessKeys) access.push({ path: "/access-keys", label: "Zugangsschlüssel", icon: "key" });
     if (meta?.features.users) access.push({ path: "/users", label: "Nutzer", icon: "users" });
+    access.push({ path: "/early-access", label: "Early Access", icon: "ticket", badge: earlyAccess.pending });
     return [
       {
         title: null,
@@ -31,7 +35,7 @@
           { path: "/storage", label: "Speicher", icon: "database" },
         ],
       },
-      ...(access.length ? [{ title: "Zugang", items: access }] : []),
+      { title: "Zugang", items: access },
       {
         title: "Verwaltung",
         items: [
@@ -51,6 +55,13 @@
   $effect(() => {
     void router.path;
     navOpen = false;
+  });
+
+  // Offene Early-Access-Anfragen: beim Start und danach jede Minute.
+  onMount(() => {
+    void refreshEarlyAccessPending();
+    const timer = setInterval(() => void refreshEarlyAccessPending(), 60_000);
+    return () => clearInterval(timer);
   });
 
   const themeLabel = $derived(
@@ -86,6 +97,9 @@
           <a href={href(item.path)} aria-current={isActive(item.path) ? "page" : undefined}>
             <Icon name={item.icon} size={17} />
             {item.label}
+            {#if item.badge}
+              <span class="nav-badge" title="{item.badge} offene Anfragen">{item.badge > 99 ? "99+" : item.badge}</span>
+            {/if}
           </a>
         {/each}
       </nav>

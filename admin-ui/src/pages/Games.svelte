@@ -297,6 +297,7 @@
       <select id="ng-vis" class="select" bind:value={newVisibility}>
         <option value="draft">Entwurf – unsichtbar</option>
         <option value="hidden">Versteckt – nur per direktem Link</option>
+        <option value="early_access">Early Access – nur für freigeschaltete Mitglieder</option>
         <option value="public">Öffentlich</option>
       </select>
     </Field>

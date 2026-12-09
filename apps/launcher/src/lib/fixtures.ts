@@ -18,6 +18,7 @@ export function game(over: Partial<LibraryGame> = {}): LibraryGame {
     updateAvailable: false,
     supported: true,
     listed: true,
+    earlyAccess: false,
     needsAuth: false,
     running: false,
     stopping: false,

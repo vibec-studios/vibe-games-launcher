@@ -305,6 +305,10 @@
         "null"
       ]
     },
+    "earlyAccess": {
+      "description": "Spiel im Early Access (nur für freigeschaltete Konten abrufbar).",
+      "type": "boolean"
+    },
     "gallery": {
       "description": "Bildergalerie (Screenshots, Videos).",
       "items": {

@@ -191,7 +191,7 @@ pub(crate) async fn list_games(
     Ok(axum::Json(json!({ "items": items })).into_response())
 }
 
-const VISIBILITIES: [&str; 3] = ["draft", "hidden", "public"];
+const VISIBILITIES: [&str; 4] = ["draft", "hidden", "public", "early_access"];
 
 #[derive(Deserialize)]
 pub(crate) struct CreateGame {

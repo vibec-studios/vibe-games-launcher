@@ -7,6 +7,7 @@
     public: { label: "Öffentlich", cls: "badge-success" },
     hidden: { label: "Versteckt", cls: "badge-warning" },
     draft: { label: "Entwurf", cls: "" },
+    early_access: { label: "Early Access", cls: "badge-accent" },
   };
   const info = $derived(INFO[visibility] ?? { label: visibility, cls: "" });
 </script>

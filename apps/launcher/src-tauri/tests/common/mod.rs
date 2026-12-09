@@ -39,6 +39,9 @@ pub struct Logged {
 #[derive(Default)]
 pub struct ServerState {
     pub files: Mutex<HashMap<String, Vec<u8>>>,
+    /// Persönliche Varianten (Pfad → Inhalt) für Anfragen mit gültigem Bearer, z. B. `source.json` mit
+    /// Early-Access-Spielen. Ohne (gültigen) Bearer gilt `files` – nie 401.
+    pub personal: Mutex<HashMap<String, Vec<u8>>>,
     pub log: Mutex<Vec<Logged>>,
     /// Pfad → wie oft noch absichtlich falscher Inhalt ausgeliefert wird.
     pub corrupt: Mutex<HashMap<String, usize>>,
@@ -97,6 +100,14 @@ impl TestServer {
 
     pub fn put_json(&self, path: &str, v: &serde_json::Value) {
         self.put(path, serde_json::to_vec(v).unwrap());
+    }
+
+    /// Persönliche Variante von `path` für angemeldete Anfragen.
+    pub fn put_personal_json(&self, path: &str, v: &serde_json::Value) {
+        self.state.personal.lock().insert(
+            path.trim_start_matches('/').to_string(),
+            serde_json::to_vec(v).unwrap(),
+        );
     }
 
     /// Legt einen Blob unter `files/<sha>` ab und gibt die SHA zurück.
@@ -246,7 +257,14 @@ async fn route(
         }
     }
 
-    let Some(mut content) = state.files.lock().get(path).cloned() else {
+    let signed_in = bearer(headers)
+        .is_some_and(|t| state.access.lock().contains(&t) || state.keys.lock().contains(&t));
+    let personal = if signed_in {
+        state.personal.lock().get(path).cloned()
+    } else {
+        None
+    };
+    let Some(mut content) = personal.or_else(|| state.files.lock().get(path).cloned()) else {
         return err(StatusCode::NOT_FOUND, "not_found");
     };
     {

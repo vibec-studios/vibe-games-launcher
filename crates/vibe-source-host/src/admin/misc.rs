@@ -130,7 +130,8 @@ pub(crate) async fn overview(
             .await?;
     let (jobs, _) = recent_jobs(&state, 8, 0, None).await?;
     Ok(axum::Json(json!({
-        "games": { "total": counts.iter().map(|c| c.1).sum::<i64>(), "public": get("public"), "hidden": get("hidden"), "draft": get("draft") },
+        "games": { "total": counts.iter().map(|c| c.1).sum::<i64>(), "public": get("public"), "hidden": get("hidden"), "draft": get("draft"), "earlyAccess": get("early_access") },
+        "earlyAccess": { "pending": crate::early_access::pending_count(&state).await? },
         "versions": versions,
         "builds": builds,
         "storage": { "blobCount": blob_count, "blobBytes": blob_bytes.unwrap_or(0) },

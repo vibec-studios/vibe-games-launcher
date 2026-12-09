@@ -569,6 +569,8 @@ impl Core {
             update_available,
             supported,
             listed: summary.is_some(),
+            early_access: manifest.is_some_and(|m| m.early_access)
+                || summary.is_some_and(|g| g.early_access),
             needs_auth: mentry.is_some_and(|m| m.needs_auth),
             running: self.is_running(&key),
             stopping: self.is_stopping(&key),

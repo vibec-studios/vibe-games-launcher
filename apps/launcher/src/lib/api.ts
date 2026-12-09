@@ -46,6 +46,8 @@ export interface LibraryGame {
   updateAvailable: boolean;
   supported: boolean;
   listed: boolean;
+  /** Early Access: nur für freigeschaltete Konten sichtbar. */
+  earlyAccess: boolean;
   needsAuth: boolean;
   running: boolean;
   /** Beenden angefordert, Prozess läuft noch. */

@@ -34,14 +34,21 @@ async fn media_map(state: &AppState) -> Result<HashMap<String, MediaRow>, sqlx::
     Ok(rows.into_iter().map(|m| (m.id.clone(), m)).collect())
 }
 
-/// Baut `source.json`.
-pub async fn build_source_index(state: &AppState) -> Result<SourceIndex, AppError> {
+/// Baut `source.json`: öffentliche Spiele plus die Early-Access-Spiele in `extra`
+/// (persönliches `source.json` eines freigeschalteten Mitglieds).
+pub async fn build_source_index(
+    state: &AppState,
+    extra: &[String],
+) -> Result<SourceIndex, AppError> {
     let settings = state.settings();
     let media = media_map(state).await?;
     let url_of = |id: &Option<String>| id.as_ref().and_then(|i| media.get(i)).map(|m| m.rel_url());
     let games: Vec<GameRow> = sqlx::query_as(&format!(
-        "SELECT {GAME_COLS} FROM games WHERE visibility = 'public' ORDER BY sort_order, title COLLATE NOCASE"
+        "SELECT {GAME_COLS} FROM games WHERE visibility = 'public' \
+         OR (visibility = 'early_access' AND id IN (SELECT value FROM json_each(?))) \
+         ORDER BY sort_order, title COLLATE NOCASE"
     ))
+    .bind(serde_json::to_string(extra)?)
     .fetch_all(&state.db)
     .await?;
 
@@ -86,6 +93,7 @@ pub async fn build_source_index(state: &AppState) -> Result<SourceIndex, AppErro
             tags: g.tags(),
             platforms: platforms.into_iter().collect(),
             manifest: vibe_source_protocol::manifest_path(&g.id),
+            early_access: g.visibility == crate::early_access::VISIBILITY,
         });
     }
 
@@ -229,6 +237,7 @@ pub async fn build_manifest(
         latest,
         updated_at,
         versions: out_versions,
+        early_access: g.visibility == crate::early_access::VISIBILITY,
     };
     if let Err(e) = manifest.validate() {
         tracing::warn!("Manifest {game_id} ist ungültig: {e}");

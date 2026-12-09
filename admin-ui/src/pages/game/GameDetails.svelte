@@ -8,7 +8,7 @@
   import { api, errorMessage, type Game, type Version, type Visibility } from "../../lib/api";
   import { isHttpUrl } from "../../lib/format";
   import { channelLabel } from "../../lib/platforms";
-  import { router } from "../../lib/router.svelte";
+  import { href, router } from "../../lib/router.svelte";
   import { confirmDialog } from "../../lib/confirm.svelte";
   import { toast } from "../../lib/toast.svelte";
 
@@ -69,6 +69,11 @@
       id: "hidden",
       label: "Versteckt",
       text: "Nicht in der Spieleliste der Source, aber über den direkten Manifest-Link erreichbar (z. B. für Tests).",
+    },
+    {
+      id: "early_access",
+      label: "Early Access",
+      text: "Nur für freigeschaltete Mitglieder eines Early-Access-Programms.",
     },
     { id: "public", label: "Öffentlich", text: "Für alle im Launcher sichtbar." },
   ];
@@ -194,6 +199,12 @@
         </label>
       {/each}
     </div>
+    {#if form.visibility === "early_access"}
+      <p class="small muted">
+        Welche Leute das Spiel sehen, legst du unter <a href={href("/early-access")}>Early Access</a> fest: Das Spiel muss dort in einem
+        Programm stehen.
+      </p>
+    {/if}
   </section>
 
   <section class="card stack">

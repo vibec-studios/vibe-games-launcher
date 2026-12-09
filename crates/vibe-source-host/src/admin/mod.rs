@@ -11,6 +11,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post, put};
 use axum::Router;
 
+use crate::early_access as ea;
 use crate::state::AppState;
 
 pub(crate) fn routes(state: AppState) -> Router {
@@ -52,6 +53,26 @@ pub(crate) fn routes(state: AppState) -> Router {
             get(misc::retention_preview),
         )
         .route(&a("/storage/cdn/{id}"), put(misc::put_cdn))
+        .route(
+            &a("/early-access"),
+            get(ea::list_programs).post(ea::create_program),
+        )
+        .route(
+            &a("/early-access/{id}"),
+            get(ea::get_program)
+                .patch(ea::patch_program)
+                .delete(ea::delete_program),
+        )
+        .route(&a("/early-access/{id}/invites"), post(ea::create_invite))
+        .route(
+            &a("/early-access/{id}/invites/{invite}"),
+            axum::routing::delete(ea::revoke_invite),
+        )
+        .route(&a("/early-access/{id}/members"), get(ea::list_members))
+        .route(
+            &a("/early-access/{id}/members/{principal}"),
+            put(ea::decide_member).delete(ea::delete_member),
+        )
         .route(&a("/blobs/{sha}"), get(misc::download_blob))
         .route(
             &a("/access-keys"),

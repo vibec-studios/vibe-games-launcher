@@ -65,14 +65,40 @@ fn json_doc(headers: &HeaderMap, doc: CachedDoc, private: bool) -> Response {
         .into_response()
 }
 
-async fn source_json(State(state): State<AppState>, headers: HeaderMap) -> AppResult<Response> {
+async fn source_json(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    // Freigeschaltete Early-Access-Spiele des Anfragenden (persönliches source.json)
+    let extra = crate::early_access::catalog_extra(&state, &headers, &ip).await?;
+    let key = if extra.is_empty() {
+        "source".to_string()
+    } else {
+        format!("source:ea:{}", extra.join(","))
+    };
     let s = state.clone();
-    let doc = catalog::cached(&state, "source", || async move {
-        catalog::build_source_index(&s).await.map(Some)
+    let personal = !extra.is_empty();
+    let doc = catalog::cached(&state, &key, || async move {
+        catalog::build_source_index(&s, &extra).await.map(Some)
     })
     .await?
     .ok_or_else(|| AppError::internal("source.json fehlt"))?;
-    Ok(json_doc(&headers, doc, false))
+    let mut res = json_doc(&headers, doc, personal);
+    if state.download_auth.is_some() {
+        res.headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Authorization"));
+    }
+    Ok(res)
+}
+
+/// Sichtbarkeit eines Spiels (`None` = gibt es nicht).
+async fn game_visibility(state: &AppState, id: &str) -> AppResult<Option<String>> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT visibility FROM games WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?;
+    Ok(row.map(|r| r.0))
 }
 
 async fn manifest_json(
@@ -84,7 +110,30 @@ async fn manifest_json(
     if !vibe_source_protocol::is_valid_id(&id) {
         return Err(AppError::not_found("Spiel nicht gefunden"));
     }
-    check_access(&state, &headers, ip.0, Resource::Manifest { game_id: &id }).await?;
+    let principal =
+        check_access(&state, &headers, ip.0, Resource::Manifest { game_id: &id }).await?;
+    let early =
+        game_visibility(&state, &id).await?.as_deref() == Some(crate::early_access::VISIBILITY);
+    if early && !is_admin(&state, &headers).await {
+        let principal = match principal {
+            Some(p) => Some(p),
+            None => {
+                crate::auth::optional_principal(
+                    &state,
+                    &headers,
+                    ip.0,
+                    Resource::Manifest { game_id: &id },
+                )
+                .await
+            }
+        };
+        let Some(p) = principal else {
+            return Err(AppError::auth_required());
+        };
+        if !crate::early_access::is_member(&state, &p.id, &id).await? {
+            return Err(AppError::not_found("Spiel nicht gefunden"));
+        }
+    }
     let s = state.clone();
     let gid = id.clone();
     let doc = catalog::cached(&state, &format!("manifest:{id}"), || async move {
@@ -95,17 +144,27 @@ async fn manifest_json(
     Ok(json_doc(
         &headers,
         doc,
-        is_protected(&state, Resource::Manifest { game_id: &id }),
+        early || is_protected(&state, Resource::Manifest { game_id: &id }),
     ))
 }
 
-/// Darf diese Datei öffentlich ausgeliefert werden? (Teil eines veröffentlichten Builds eines nicht-Entwurf-Spiels)
-async fn file_is_public(state: &AppState, sha: &str) -> AppResult<bool> {
-    let row: Option<(i64,)> = sqlx::query_as(
+async fn is_admin(state: &AppState, headers: &HeaderMap) -> bool {
+    crate::admin::session::session_from_headers(state, headers)
+        .await
+        .is_some()
+}
+
+/// Darf diese Datei ausgeliefert werden? Teil eines veröffentlichten Builds eines öffentlichen oder
+/// versteckten Spiels – oder eines Early-Access-Spiels, für das `principal` freigeschaltet ist.
+async fn file_allowed(state: &AppState, sha: &str, principal: Option<&str>) -> AppResult<bool> {
+    let row: Option<(i64,)> = sqlx::query_as(&format!(
         "SELECT 1 FROM build_files f JOIN builds b ON b.id = f.build_id JOIN versions v ON v.id = b.version_id \
-         JOIN games g ON g.id = v.game_id WHERE f.sha256 = ? AND v.published = 1 AND g.visibility != 'draft' LIMIT 1",
-    )
+         JOIN games g ON g.id = v.game_id WHERE f.sha256 = ? AND v.published = 1 \
+         AND (g.visibility IN ('public', 'hidden') OR (g.visibility = 'early_access' AND {})) LIMIT 1",
+        crate::early_access::MEMBER_OF_GAME_SQL
+    ))
     .bind(sha)
+    .bind(principal)
     .fetch_optional(&state.db)
     .await?;
     Ok(row.is_some())
@@ -136,12 +195,24 @@ async fn file_preflight(
     if !vibe_source_protocol::is_sha256_hex(sha) {
         return Err(AppError::not_found("Datei nicht gefunden"));
     }
-    check_access(state, headers, ip.0, Resource::File { sha256: sha }).await?;
-    let is_admin = crate::admin::session::session_from_headers(state, headers)
-        .await
-        .is_some();
-    if !is_admin && !file_is_public(state, sha).await? {
-        return Err(AppError::not_found("Datei nicht gefunden"));
+    let principal = check_access(state, headers, ip.0, Resource::File { sha256: sha }).await?;
+    if !file_allowed(state, sha, None).await? && !is_admin(state, headers).await {
+        let principal = match principal {
+            Some(p) => Some(p),
+            None => {
+                crate::auth::optional_principal(
+                    state,
+                    headers,
+                    ip.0,
+                    Resource::File { sha256: sha },
+                )
+                .await
+            }
+        };
+        let id = principal.as_ref().map(|p| p.id.as_str());
+        if id.is_none() || !file_allowed(state, sha, id).await? {
+            return Err(AppError::not_found("Datei nicht gefunden"));
+        }
     }
     blob_size(state, sha).await
 }

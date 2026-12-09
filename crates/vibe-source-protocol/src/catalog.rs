@@ -149,6 +149,9 @@ pub struct GameSummary {
     pub platforms: Vec<String>,
     /// URL des Manifests, Standard `games/<id>/manifest.json`.
     pub manifest: String,
+    /// Nur für Mitglieder eines Early-Access-Programms sichtbar (persönliches `source.json`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub early_access: bool,
 }
 
 /// `GET /games/<id>/manifest.json` – vollständige Beschreibung eines Spiels.
@@ -193,6 +196,9 @@ pub struct GameManifest {
     /// Versionen, **neueste zuerst**. Jede Version trägt ihr eigenes Update-Log.
     #[serde(default)]
     pub versions: Vec<GameVersion>,
+    /// Spiel im Early Access (nur für freigeschaltete Konten abrufbar).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub early_access: bool,
 }
 
 impl GameManifest {
@@ -457,6 +463,7 @@ mod tests {
                 version("1.0.0", Channel::Stable),
                 version("0.9.0", Channel::Stable),
             ],
+            early_access: false,
         };
         assert_eq!(m.target_version("stable").unwrap().version, "1.0.0");
         assert_eq!(m.target_version("beta").unwrap().version, "1.1.0-beta");

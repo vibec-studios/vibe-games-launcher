@@ -49,7 +49,9 @@ Die Engine-Tests (`src-tauri/tests/engine.rs`) starten pro Test einen lokalen HT
 (`src-tauri/tests/common/mod.rs`) mit Range, ETag/304, absichtlich defekten Dateien, Drosselung, geschützten
 Pfaden und einer Konto-API-Attrappe. Sie decken Dateilisten- und Archiv-Installation, Update, Resume per Range,
 Pause/Fortsetzen/Abbrechen, SHA-Neuversuch, böswillige ZIP-Pfade, Reparieren, Token-Refresh, `same_origin`,
-Offline-Cache, Protokollversion und Auto-Update ab.
+Offline-Cache, Protokollversion und Auto-Update ab. `src-tauri/tests/early_access.rs` prüft persönliche Kataloge
+(Early Access): `source.json` mit Anmeldung, Spiele erscheinen nach dem Anmelden und verschwinden nach dem
+Abmelden.
 
 ### E2E
 
@@ -130,7 +132,8 @@ src-tauri/src/
   lib.rs                Tauri-Setup, Plugins, vgmedia://-Protokoll, Command-Registrierung
   commands.rs           dünne Tauri-Commands → Core
   core.rs               Kern ohne Tauri-Abhängigkeit (Events über EventSink, dadurch testbar)
-  catalog.rs            source.json/Manifeste: ETag, Offline-Cache, Protokollprüfung, Validierung
+  catalog.rs            source.json/Manifeste: ETag, Offline-Cache, Protokollprüfung, Validierung;
+                        source.json mit Anmeldung (persönlicher Katalog, z. B. Early Access)
   auth.rs               Konto-API, Token-Refresh (pro Source serialisiert), same_origin
   install/              Warteschlange, Downloads (Range-Resume, SHA), ZIP-Entpacken, Installieren/Reparieren
   launch.rs             Spielstart ohne Shell, Pfadprüfung, Umgebungsvariablen (§3)

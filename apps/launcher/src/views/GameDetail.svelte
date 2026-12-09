@@ -5,7 +5,7 @@
   import Lightbox from "../components/Lightbox.svelte";
   import Markdown from "../components/Markdown.svelte";
   import Media from "../components/Media.svelte";
-  import { api, errorMessage, type GameDetail } from "../lib/api";
+  import { api, errorMessage, type ApiError, type GameDetail } from "../lib/api";
   import { formatBytes, formatDate, formatPlaytime, platformLabel } from "../lib/format";
   import { app } from "../lib/state.svelte";
   import { loginMissing, primaryAction } from "../lib/status";
@@ -32,7 +32,12 @@
           error = null;
         }
       })
-      .catch((e) => (error = errorMessage(e)));
+      .catch((e) => {
+        if (key !== gameKey) return;
+        error = errorMessage(e);
+        // Spiel ist aus dem Katalog verschwunden (z. B. Early Access nach dem Abmelden).
+        if ((e as Partial<ApiError> | null)?.code === "not_found") detail = null;
+      });
   });
   $effect(() => {
     void gameKey;
@@ -123,6 +128,9 @@
           <div class="by muted">
             {#if d.developer}<span>{d.developer}</span><span class="dot">·</span>{/if}
             <span>{d.sourceName}</span>
+            {#if d.earlyAccess}
+              <span class="chip accent" title="Nur für freigeschaltete Konten sichtbar" data-testid="game-early-access">Early Access</span>
+            {/if}
           </div>
           {#if d.summary}<p class="summary">{d.summary}</p>{/if}
         </div>
@@ -389,6 +397,8 @@
   }
   .by {
     display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     font-size: 13px;
   }

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Early-Access-Einladung</title>
+  <link rel="stylesheet" href="/invite/assets/invite.css">
+  <script src="/invite/assets/invite.js" defer></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="source" id="source" hidden>
+      <img id="source-icon" alt="" hidden>
+      <span id="source-name"></span>
+    </header>
+
+    <section class="card" id="loading">
+      <p class="muted">Einladung wird geladen …</p>
+    </section>
+
+    <section class="card" id="error" hidden>
+      <h1>Einladung nicht gefunden</h1>
+      <p class="muted" id="error-text">Der Link ist ungültig. Bitte frag nach einem neuen Link.</p>
+    </section>
+
+    <section class="card" id="invite" hidden>
+      <p class="eyebrow">Early-Access-Einladung</p>
+      <h1 id="program-name"></h1>
+      <p class="description" id="program-description" hidden></p>
+      <ul class="games" id="games"></ul>
+      <p class="notice warn" id="inactive" hidden></p>
+
+      <div id="auth" hidden>
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" id="tab-login" role="tab" aria-selected="true">Anmelden</button>
+          <button type="button" class="tab" id="tab-register" role="tab" aria-selected="false" hidden>Konto erstellen</button>
+        </div>
+
+        <form id="login-form" novalidate>
+          <p class="muted small">Melde dich mit deinem Konto an, mit dem du auch den Launcher nutzt.</p>
+          <label>Nutzername oder E-Mail
+            <input id="login-name" autocomplete="username" required>
+          </label>
+          <label>Passwort
+            <input id="login-password" type="password" autocomplete="current-password" required>
+          </label>
+          <p class="notice error" id="login-error" hidden></p>
+          <button type="submit" class="primary" id="login-submit">Anmelden</button>
+          <a class="small link" id="forgot" hidden target="_blank" rel="noopener">Passwort vergessen?</a>
+        </form>
+
+        <form id="register-form" novalidate hidden>
+          <label>E-Mail
+            <input id="reg-email" type="email" autocomplete="email" required>
+          </label>
+          <label>Nutzername
+            <input id="reg-name" autocomplete="username" required minlength="3" maxlength="24">
+            <span class="hint">3 bis 24 Zeichen: Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich</span>
+          </label>
+          <label>Passwort
+            <input id="reg-password" type="password" autocomplete="new-password" required minlength="10">
+            <span class="hint">Mindestens 10 Zeichen</span>
+          </label>
+          <p class="notice error" id="register-error" hidden></p>
+          <button type="submit" class="primary" id="register-submit">Konto erstellen</button>
+        </form>
+      </div>
+
+      <div id="no-accounts" hidden>
+        <p class="notice warn">Diese Source hat keine Konten. Eine Anfrage über diese Seite ist nicht möglich.</p>
+      </div>
+
+      <div id="signed-in" hidden>
+        <p class="who">Angemeldet als <strong id="user-name"></strong>
+          <button type="button" class="link" id="logout">Abmelden</button></p>
+
+        <form id="request-form" hidden novalidate>
+          <label>Nachricht an das Team <span class="muted">(freiwillig)</span>
+            <textarea id="message" maxlength="500" rows="3" placeholder="Wer bist du, warum möchtest du mitmachen?"></textarea>
+          </label>
+          <p class="notice error" id="request-error" hidden></p>
+          <button type="submit" class="primary" id="request-submit">Zugang anfragen</button>
+        </form>
+
+        <div class="status" id="status-pending" hidden>
+          <h2>Anfrage gesendet</h2>
+          <p>Ein Admin schaut sich deine Anfrage an. Sobald du freigeschaltet bist, erscheint das Spiel im Launcher.
+            Du kannst diese Seite schließen.</p>
+        </div>
+        <div class="status ok" id="status-approved" hidden>
+          <h2>Du bist freigeschaltet</h2>
+          <p>Öffne den Vibe Games Launcher und melde dich dort mit demselben Konto an. Das Spiel steht dann in
+            deiner Bibliothek. Ist der Launcher schon offen, aktualisiere die Bibliothek einmal.</p>
+          <p class="muted small">Adresse dieser Source: <code id="source-url"></code></p>
+        </div>
+        <div class="status bad" id="status-rejected" hidden>
+          <h2>Anfrage abgelehnt</h2>
+          <p>Deine Anfrage für dieses Programm wurde leider abgelehnt.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

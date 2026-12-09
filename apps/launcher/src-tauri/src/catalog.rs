@@ -226,23 +226,79 @@ pub fn source_cache_dir(cache_root: &Path, key: &str) -> PathBuf {
     cache_root.join(key)
 }
 
-/// Lädt `source.json` einer Source (immer ohne Anmeldung, sie ist laut Protokoll öffentlich).
+/// Lädt `source.json` einer Source.
+///
+/// Liegen Anmeldedaten vor, gehen sie mit (nur an den Ursprung der Source, siehe [`AuthManager::bearer`]):
+/// Der Server kann dann einen persönlichen Katalog liefern, z. B. mit Early-Access-Spielen. Ohne (gültige)
+/// Anmeldung liefert er die öffentliche Liste. Die Anmelde-Konfiguration (`auth`) steht in `source.json`
+/// selbst, daher gilt zunächst die des zuletzt geladenen Stands aus dem Cache. Kündigt der frische Index
+/// eine andere an (Modus oder Konto-API) und gibt es dafür Anmeldedaten, wird einmal nachgeladen.
 pub async fn load_index(
     auth: &AuthManager,
     cache_root: &Path,
     sref: &SourceRef,
 ) -> Result<Fetched<SourceIndex>> {
     let url = resolve_url(&sref.base, SOURCE_INDEX_PATH)?;
-    let ctx = SourceCtx::public(sref.base.clone());
     let cache = source_cache_dir(cache_root, &sref.key).join("source.json");
-    fetch_doc(
+    let known_auth = std::fs::read(&cache)
+        .ok()
+        .and_then(|b| parse_doc::<SourceIndex>(&b).ok())
+        .map(|i| i.auth)
+        .unwrap_or_default();
+    let ctx = index_ctx(sref, known_auth);
+    let fetched = fetch_index(auth, &ctx, &url, &cache).await?;
+    let announced = &fetched.doc.auth;
+    if fetched.offline
+        || (announced.mode == ctx.auth.mode && announced.api_base() == ctx.auth.api_base())
+    {
+        return Ok(fetched);
+    }
+    let next = index_ctx(sref, announced.clone());
+    if !auth.has_credentials(&next).await {
+        return Ok(fetched);
+    }
+    match fetch_index(auth, &next, &url, &cache).await {
+        Ok(f) => Ok(f),
+        Err(e) => {
+            tracing::info!("source.json von {} mit Anmeldung: {e}", sref.base);
+            Ok(fetched)
+        }
+    }
+}
+
+fn index_ctx(sref: &SourceRef, auth: vibe_source_protocol::SourceAuth) -> SourceCtx {
+    SourceCtx {
+        base: sref.base.clone(),
+        key: sref.key.clone(),
         auth,
-        &ctx,
-        &url,
-        &cache,
-        |i: &SourceIndex| Ok(i.validate()?),
-    )
-    .await
+    }
+}
+
+/// Holt `source.json` mit `ctx`. Scheitert die Anfrage mit Anmeldung (z. B. Token-Erneuerung mit
+/// Serverfehler), wird öffentlich nachgeladen – lieber die öffentliche Liste als gar keine.
+async fn fetch_index(
+    auth: &AuthManager,
+    ctx: &SourceCtx,
+    url: &Url,
+    cache: &Path,
+) -> Result<Fetched<SourceIndex>> {
+    let validate = |i: &SourceIndex| Ok(i.validate()?);
+    match fetch_doc(auth, ctx, url, cache, validate).await {
+        Err(e)
+            if !e.is_network() && e.code() != "incompatible" && auth.has_credentials(ctx).await =>
+        {
+            tracing::info!(
+                "source.json von {} mit Anmeldung: {e} – lade öffentliche Liste",
+                ctx.base
+            );
+            let public = SourceCtx {
+                auth: Default::default(),
+                ..ctx.clone()
+            };
+            fetch_doc(auth, &public, url, cache, validate).await
+        }
+        r => r,
+    }
 }
 
 /// Lädt das Manifest eines Spiels.

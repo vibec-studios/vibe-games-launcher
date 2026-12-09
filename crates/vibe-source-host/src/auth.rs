@@ -22,6 +22,8 @@ pub enum Resource<'a> {
     File { sha256: &'a str },
     /// `media/<name>`
     Media { name: &'a str },
+    /// `source.json` und Early-Access-Endpunkte (Anmeldung freiwillig, schaltet Programme frei).
+    Catalog,
 }
 
 /// Anfrage an [`DownloadAuth::authenticate`].
@@ -175,30 +177,33 @@ impl DownloadAuth for AccessKeyAuth {
 }
 
 /// Erzwingt `auth.required` für eine Ressource. Admin-Sitzungen haben immer Zugriff.
+///
+/// Liefert die angemeldete Partei, falls dafür ein Token geprüft wurde.
 pub(crate) async fn check_access(
     state: &AppState,
     headers: &HeaderMap,
     client_ip: Option<IpAddr>,
     resource: Resource<'_>,
-) -> Result<(), AppError> {
+) -> Result<Option<Principal>, AppError> {
     let Some(provider) = state.download_auth.as_ref() else {
-        return Ok(());
+        return Ok(None);
     };
     let required = state.effective_auth().required;
     let needs = match (required, resource) {
         (AuthRequired::None, _) => false,
         (AuthRequired::Downloads, Resource::File { .. }) => true,
         (AuthRequired::Downloads, _) => false,
+        (AuthRequired::All, Resource::Catalog) => false,
         (AuthRequired::All, _) => true,
     };
     if !needs {
-        return Ok(());
+        return Ok(None);
     }
     if crate::admin::session::session_from_headers(state, headers)
         .await
         .is_some()
     {
-        return Ok(());
+        return Ok(None);
     }
     let Some(token) = util::bearer_token(headers) else {
         return Err(AppError::auth_required());
@@ -211,7 +216,56 @@ pub(crate) async fn check_access(
             client_ip,
         })
         .await
-        .map(|_| ())
+        .map(Some)
+        .map_err(Into::into)
+}
+
+/// Angemeldete Partei, falls ein gültiges Bearer-Token mitgeschickt wurde – ohne Fehler, wenn nicht
+/// (für Ressourcen, die auch ohne Anmeldung erreichbar sind, z. B. `source.json`).
+pub(crate) async fn optional_principal(
+    state: &AppState,
+    headers: &HeaderMap,
+    client_ip: Option<IpAddr>,
+    resource: Resource<'_>,
+) -> Option<Principal> {
+    let provider = state.download_auth.as_ref()?;
+    let token = util::bearer_token(headers)?;
+    provider
+        .authenticate(DownloadAuthRequest {
+            token,
+            headers,
+            resource,
+            client_ip,
+        })
+        .await
+        .ok()
+}
+
+/// Wie [`optional_principal`], aber mit Fehler, wenn keine gültige Anmeldung vorliegt.
+pub(crate) async fn required_principal(
+    state: &AppState,
+    headers: &HeaderMap,
+    client_ip: Option<IpAddr>,
+    resource: Resource<'_>,
+) -> Result<Principal, AppError> {
+    let Some(provider) = state.download_auth.as_ref() else {
+        return Err(AppError::new(
+            axum::http::StatusCode::NOT_IMPLEMENTED,
+            "not_supported",
+            "Diese Source hat keine Anmeldung",
+        ));
+    };
+    let Some(token) = util::bearer_token(headers) else {
+        return Err(AppError::auth_required());
+    };
+    provider
+        .authenticate(DownloadAuthRequest {
+            token,
+            headers,
+            resource,
+            client_ip,
+        })
+        .await
         .map_err(Into::into)
 }
 

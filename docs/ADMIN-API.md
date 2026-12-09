@@ -146,7 +146,7 @@ Login-Rate-Limit: 10 Fehlversuche je IP bzw. je Nutzername in 15 Minuten → `42
 ## Übersicht, Einstellungen, Audit
 
 - `GET /admin/api/overview` →
-  `{ games: { total, public, hidden, draft }, versions, builds, storage: { blobCount, blobBytes }, recentJobs: Job[], github: { links, autoLinks, lastPollAt } }`
+  `{ games: { total, public, hidden, draft, earlyAccess }, earlyAccess: { pending }, versions, builds, storage: { blobCount, blobBytes }, recentJobs: Job[], github: { links, autoLinks, lastPollAt } }`
 - `GET /admin/api/settings` →
   `{ id, name, description, homepage, icon: Media|null, authRequired, multiplayerUrl, auth, authOverridden, multiplayerOverridden, publicUrl, webhookUrl }`
   (`auth` = effektiver `auth`-Block aus `source.json`).
@@ -172,6 +172,9 @@ Login-Rate-Limit: 10 Fehlversuche je IP bzw. je Nutzername in 15 Minuten → `42
 | PUT | `/admin/api/games/{gameId}/gallery` | `{ order: string[] }` (Item-IDs) | `{ items: GalleryItem[] }` |
 
 Spiel-IDs: `[a-z0-9][a-z0-9._-]{0,63}`, unveränderlich.
+
+`visibility` ∈ `draft` (nicht abrufbar), `hidden` (nicht gelistet, per Link abrufbar), `public`,
+`early_access` (nur für freigeschaltete Mitglieder eines Early-Access-Programms, siehe unten).
 
 ## Versionen & Builds
 
@@ -366,6 +369,49 @@ Nur im Mini-Server (Modus `key`). Der Launcher sendet den Schlüssel als `Author
 
 `AccessKey = { id, name, prefix, createdAt, lastUsedAt, expiresAt, revokedAt, active }`. Gespeichert wird nur
 der SHA-256-Hash.
+
+## Early Access
+
+Programme fassen Spiele zusammen. Admins verschicken Einladungslinks (`<PUBLIC_URL>/invite/<code>`); wer den Link
+öffnet, meldet sich dort mit seinem Konto an (Konto-API der Source, `auth.mode = "account"`) und fragt Zugang an.
+Freigeschaltete Mitglieder sehen die Spiele des Programms mit `visibility = early_access` in ihrem persönlichen
+`source.json` und dürfen Manifest und Dateien laden. Mitglied ist die angemeldete Partei (`Principal.id` der
+`DownloadAuth`, im Backend die Konto-ID).
+
+| Methode | Pfad | Body | Antwort |
+|---|---|---|---|
+| GET | `/admin/api/early-access` | – | `{ programs: Program[], pending }` (`pending` = offene Anfragen gesamt) |
+| POST | `/admin/api/early-access` | `{ name, description?, gameIds: string[] }` | `201 Program` |
+| GET | `/admin/api/early-access/{id}` | – | `Program` |
+| PATCH | `/admin/api/early-access/{id}` | `{ name?, description?, gameIds? }` (`description: null` entfernt) | `Program` |
+| DELETE | `/admin/api/early-access/{id}` | – | `204` (Einladungen und Mitglieder werden gelöscht) |
+| POST | `/admin/api/early-access/{id}/invites` | `{ label?, maxUses?, expiresAt? }` | `201 Invite` |
+| DELETE | `/admin/api/early-access/{id}/invites/{inviteId}` | – | `204` (Link wird zurückgezogen, bleibt gelistet) |
+| GET | `/admin/api/early-access/{id}/members?status=` | – | `{ members: Member[] }` (`status` ∈ `pending|approved|rejected`) |
+| PUT | `/admin/api/early-access/{id}/members/{principalId}` | `{ status: "approved"\|"rejected" }` | `Member` |
+| DELETE | `/admin/api/early-access/{id}/members/{principalId}` | – | `204` (Zugang entfernt; erneute Anfrage per gültigem Link möglich) |
+
+```ts
+type Program = { id; name; description: string|null; games: { id, title, visibility }[];
+  counts: { pending, approved, rejected }; invites: Invite[]; createdAt; updatedAt };
+type Invite = { id; code; url; label: string|null; maxUses: number|null; uses: number;
+  expiresAt: string|null; revokedAt: string|null; createdAt; active: boolean };
+type Member = { principalId; name: string|null; status: "pending"|"approved"|"rejected"; message: string|null;
+  inviteId: string|null; inviteLabel: string|null; requestedAt; decidedAt: string|null; decidedBy: string|null };
+```
+
+Audit-Aktionen: `early_access.create|update|delete|invite_create|invite_revoke|approve|reject|remove`.
+
+Öffentliche Endpunkte der Einladungsseite (ohne Admin-Sitzung):
+
+| Methode | Pfad | Anmeldung | Antwort |
+|---|---|---|---|
+| GET | `/invite/{code}` | – | HTML-Seite (Anmelden/Registrieren über die Konto-API, Zugang anfragen) |
+| GET | `/api/early-access/invites/{code}` | – | `{ program: { name, description }, games: [{ id, title, summary, icon, banner }], active, reason, reasonText }` (`reason` ∈ `revoked|expired|used_up`), `404` bei unbekanntem Code |
+| GET | `/api/early-access/invites/{code}/status` | Bearer | `{ status: "none"\|"pending"\|"approved"\|"rejected", name }` |
+| POST | `/api/early-access/invites/{code}/request` | Bearer | `{ message? }` (max. 500 Zeichen) → `{ status }`; ungültiger Link `410 invite_invalid` |
+
+Eine Anfrage zählt einmal pro Konto und Programm gegen `maxUses`; wiederholte Anfragen ändern nichts.
 
 ## Nutzer (`features.users`, vom Host implementiert)
 

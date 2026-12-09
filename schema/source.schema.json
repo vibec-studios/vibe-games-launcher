@@ -55,6 +55,10 @@
             "null"
           ]
         },
+        "earlyAccess": {
+          "description": "Nur für Mitglieder eines Early-Access-Programms sichtbar (persönliches `source.json`).",
+          "type": "boolean"
+        },
         "icon": {
           "type": [
             "string",

@@ -16,6 +16,8 @@
   import AccessKeys from "./pages/AccessKeys.svelte";
   import Users from "./pages/Users.svelte";
   import UserDetail from "./pages/UserDetail.svelte";
+  import EarlyAccess from "./pages/EarlyAccess.svelte";
+  import EarlyAccessProgram from "./pages/EarlyAccessProgram.svelte";
   import Settings from "./pages/Settings.svelte";
   import Account from "./pages/Account.svelte";
   import Audit from "./pages/Audit.svelte";
@@ -44,6 +46,8 @@
     { pattern: "/access-keys", title: "Zugangsschlüssel", component: AccessKeys, enabled: (m) => m.features.accessKeys },
     { pattern: "/users", title: "Nutzer", component: Users, enabled: (m) => m.features.users },
     { pattern: "/users/:id", title: "Nutzer", component: UserDetail, enabled: (m) => m.features.users },
+    { pattern: "/early-access", title: "Early Access", component: EarlyAccess },
+    { pattern: "/early-access/:id", title: "Early Access", component: EarlyAccessProgram },
     { pattern: "/settings", title: "Source-Einstellungen", component: Settings },
     { pattern: "/account", title: "Konto & Admins", component: Account },
     { pattern: "/audit", title: "Audit-Log", component: Audit },

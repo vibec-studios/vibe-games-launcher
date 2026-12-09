@@ -73,9 +73,17 @@ JSON-Schemas: [`schema/`](../schema) (aus der Crate erzeugt).
 | `services.multiplayer` | nein | Basis-URL der Multiplayer-API, wird Spielen als `HENNY_MP_URL` übergeben |
 | `games[]` | ja | sichtbare Spiele; `manifest` = URL des Manifests (Standard `games/<id>/manifest.json`) |
 | `games[].cover` | nein | Kachelbild; fehlt es, nimmt der Launcher `banner` |
+| `games[].earlyAccess` | nein | `true` = Early-Access-Spiel, nur im persönlichen Katalog freigeschalteter Konten (auch im Manifest) |
 
 `source.json` MUSS immer öffentlich abrufbar sein (auch bei `auth.required = "all"`), damit der Launcher
 weiß, wie er sich anmelden muss.
+
+Schickt der Launcher eine Anmeldung mit (`Authorization: Bearer …`, §5), DARF der Server einen **persönlichen
+Katalog** liefern: die öffentliche Liste plus Spiele, für die das Konto freigeschaltet ist (Early Access,
+`earlyAccess: true`). Er antwortet dann mit `Cache-Control: private, no-cache` und `Vary: Authorization`.
+Ein ungültiges oder abgelaufenes Token führt bei `source.json` nie zu `401`, sondern zur öffentlichen Liste.
+Manifeste und Dateien von Early-Access-Spielen gibt es nur mit der Anmeldung eines freigeschalteten Kontos
+(sonst `401` ohne bzw. `404` mit fremder Anmeldung).
 
 ## 3. `GET /games/<id>/manifest.json`
 
@@ -192,6 +200,12 @@ und Medien; `source.json` bleibt öffentlich). Ohne gültige Anmeldung antwortet
 
 Der Launcher sendet Anmeldedaten **nur an den Ursprung der Source** (Schema+Host+Port der Basis-URL), nie an
 fremde Hosts aus absoluten URLs.
+
+Ist der Nutzer angemeldet, schickt der Launcher die Anmeldung auch beim Abruf von `source.json` mit (die
+`auth`-Angaben dafür stammen aus dem zuletzt geladenen `source.json`; fehlt dieses oder ändern sie sich, lädt er
+einmal mit den neuen Angaben nach). So kann eine Source angemeldeten Konten einen persönlichen Katalog liefern
+(z. B. Early-Access-Spiele, `earlyAccess: true`). Nach dem Anmelden, Registrieren oder Abmelden lädt der Launcher
+die Source neu; nicht mehr gelistete, aber installierte Spiele bleiben installiert und startbar (ohne Updates).
 
 ### 5.1 Konto-API (`auth.mode = "account"`)
 
