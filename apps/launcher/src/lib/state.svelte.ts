@@ -14,10 +14,9 @@ import {
   type Theme,
 } from "./api";
 
-export type Route =
-  | { name: "library" }
-  | { name: "game"; key: string }
-  | { name: "settings"; section?: string };
+export type Route = { name: "library" } | { name: "game"; key: string };
+
+export type SettingsSection = "sources" | "accounts" | "install" | "appearance" | "about";
 
 export interface Toast {
   id: number;
@@ -27,6 +26,11 @@ export interface Toast {
 
 class AppState {
   route = $state<Route>({ name: "library" });
+  /** Einstellungen als Popup über der aktuellen Ansicht. */
+  settingsOpen = $state(false);
+  settingsSection = $state<SettingsSection>("sources");
+  /** Spiel, das die Startseite gerade groß zeigt (bestimmt auch das Hintergrundbild). */
+  spotlightKey = $state<string | null>(null);
   library = $state<LibraryGame[]>([]);
   jobs = $state<Record<string, Job>>({});
   sources = $state<SourceInfo[]>([]);
@@ -53,7 +57,17 @@ class AppState {
 
   navigate(route: Route) {
     this.route = route;
-    window.scrollTo({ top: 0 });
+    this.settingsOpen = false;
+    document.getElementById("main-scroll")?.scrollTo({ top: 0 });
+  }
+
+  openSettings(section: SettingsSection = this.settingsSection) {
+    this.settingsSection = section;
+    this.settingsOpen = true;
+  }
+
+  closeSettings() {
+    this.settingsOpen = false;
   }
 
   toast(level: Toast["level"], message: string) {

@@ -57,7 +57,7 @@
     width: 100%;
     height: 100%;
     opacity: 0;
-    transition: opacity 180ms var(--ease);
+    transition: opacity 450ms var(--ease);
   }
   img.loaded {
     opacity: 1;

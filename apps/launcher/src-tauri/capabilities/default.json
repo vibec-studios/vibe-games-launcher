@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimale Rechte des Hauptfensters: eigene Commands, Events, Launcher-Selbstupdate und Neustart.",
+  "description": "Minimale Rechte des Hauptfensters: eigene Commands, Events, eigene Titelleiste, Launcher-Selbstupdate und Neustart.",
   "windows": ["main"],
   "permissions": [
     "core:app:allow-version",
@@ -10,6 +10,12 @@
     "core:window:allow-set-theme",
     "updater:allow-check",
     "updater:allow-download-and-install",
-    "process:allow-restart"
+    "process:allow-restart",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized"
   ]
 }

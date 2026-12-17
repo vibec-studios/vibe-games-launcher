@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { expoOut } from "svelte/easing";
+  import { fade, fly } from "svelte/transition";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import DownloadPanel from "../components/DownloadPanel.svelte";
   import Icon from "../components/Icon.svelte";
@@ -43,6 +46,18 @@
     void gameKey;
     tab = "about";
     showAllFiles = false;
+  });
+
+  // Gleitender Unterstrich unter dem aktiven Tab.
+  let tabsEl: HTMLDivElement | undefined = $state();
+  let ink = $state<{ x: number; w: number } | null>(null);
+  $effect(() => {
+    void tab;
+    void detail;
+    tick().then(() => {
+      const el = tabsEl?.querySelector<HTMLElement>("[aria-selected='true']");
+      ink = el ? { x: el.offsetLeft + 12, w: el.offsetWidth - 24 } : null;
+    });
   });
 
   const job = $derived(detail ? (app.jobFor(detail.key) ?? null) : null);
@@ -92,7 +107,7 @@
 {#if error && !detail}
   <section class="page narrow" data-testid="game-detail-error">
     <button class="btn quiet back-plain" type="button" onclick={() => app.navigate({ name: "library" })}>
-      <Icon name="back" size={16} /> Bibliothek
+      <Icon name="back" size={16} /> Startseite
     </button>
     <div class="empty">
       <Icon name="alert" size={26} />
@@ -103,97 +118,92 @@
 {:else if detail}
   {@const d = detail}
   <article class="detail" data-testid="game-detail" data-game-key={d.key}>
-    <div class="hero" aria-hidden="true">
-      {#if d.banner}
-        <Media src={d.banner} alt="" />
-      {/if}
-    </div>
-
-    <div class="content">
-      <button class="btn back" type="button" onclick={() => app.navigate({ name: "library" })} data-testid="detail-back">
-        <Icon name="back" size={16} /> Bibliothek
-      </button>
-
-      <header class="intro">
-        <div class="icon">
-          <Media src={d.icon} alt="" placeholder={d.title} />
+    <header class="hero">
+      <div class="hero-content">
+        <div class="intro">
+          <div class="intro-text">
+            <div class="by" in:fly|global={{ y: 12, duration: 700, easing: expoOut }}>
+              <span class="icon"><Media src={d.icon} alt="" placeholder={d.title} /></span>
+              {#if d.developer}<span>{d.developer}</span><span class="dot">·</span>{/if}
+              <span>{d.sourceName}</span>
+              {#if d.earlyAccess}
+                <span class="ea" title="Nur für freigeschaltete Konten sichtbar" data-testid="game-early-access">Early Access</span>
+              {/if}
+            </div>
+            <div class="title-wrap" in:fly|global={{ y: 26, duration: 900, delay: 50, easing: expoOut }}>
+              {#if d.logo}
+                <img class="logo" src={d.logo} alt={d.title} />
+                <h1 class="sr-only" data-testid="game-title">{d.title}</h1>
+              {:else}
+                <h1 class="display-title" data-testid="game-title">{d.title}</h1>
+              {/if}
+            </div>
+            {#if d.summary}<p class="summary" in:fly|global={{ y: 18, duration: 900, delay: 120, easing: expoOut }}>{d.summary}</p>{/if}
+          </div>
         </div>
-        <div class="intro-text">
-          {#if d.logo}
-            <img class="logo" src={d.logo} alt={d.title} />
-            <h1 class="sr-only" data-testid="game-title">{d.title}</h1>
-          {:else}
-            <h1 data-testid="game-title">{d.title}</h1>
+
+        <div class="actions" in:fly|global={{ y: 14, duration: 900, delay: 190, easing: expoOut }}>
+          {#if action === "install"}
+            <button class="btn primary play" type="button" disabled={busy} onclick={() => act(() => api.install(d.key))} data-testid="action-install">
+              <Icon name="download" size={18} /> Installieren
+            </button>
+          {:else if action === "update"}
+            <button class="btn primary play" type="button" disabled={busy} onclick={() => act(() => api.update(d.key))} data-testid="action-update">
+              <Icon name="download" size={18} /> Aktualisieren
+            </button>
+            <button class="btn glass play" type="button" disabled={busy} onclick={() => act(() => api.launch(d.key))} data-testid="action-play">
+              <Icon name="play" size={16} /> Spielen
+            </button>
+          {:else if action === "play"}
+            <button class="btn primary play" type="button" disabled={busy} onclick={() => act(() => api.launch(d.key))} data-testid="action-play">
+              <Icon name="play" size={16} /> Spielen
+            </button>
+          {:else if action === "running"}
+            <button class="btn glass play running" type="button" disabled data-testid="action-running">
+              <span class="pulse"></span> {d.stopping ? "Wird beendet …" : "Läuft"}
+            </button>
+            <button class="btn glass play stop" type="button" disabled={busy || d.stopping} onclick={() => act(() => api.stop(d.key))} data-testid="action-stop" title="Spiel beenden (es darf vorher noch speichern)">
+              <Icon name="stop" size={15} /> Beenden
+            </button>
+          {:else if action === "login"}
+            <button class="btn primary play" type="button" onclick={() => app.openSettings("accounts")} data-testid="action-login">
+              <Icon name="user" size={17} /> Anmelden
+            </button>
+          {:else if action === "unsupported"}
+            <button class="btn glass play" type="button" disabled data-testid="action-unsupported">Für dein System nicht verfügbar</button>
+          {:else if action === "unavailable"}
+            <button class="btn glass play" type="button" disabled data-testid="action-unavailable">Nicht mehr verfügbar</button>
           {/if}
-          <div class="by muted">
-            {#if d.developer}<span>{d.developer}</span><span class="dot">·</span>{/if}
-            <span>{d.sourceName}</span>
-            {#if d.earlyAccess}
-              <span class="chip accent" title="Nur für freigeschaltete Konten sichtbar" data-testid="game-early-access">Early Access</span>
-            {/if}
-          </div>
-          {#if d.summary}<p class="summary">{d.summary}</p>{/if}
+
+          {#if installed && !job && action !== "running"}
+            <div class="secondary">
+              <button class="btn glass icon" type="button" title="Ordner öffnen" aria-label="Ordner öffnen" onclick={() => act(() => api.openInstallDir(d.key))} data-testid="action-open-folder">
+                <Icon name="folder" size={18} />
+              </button>
+              <button class="btn glass icon" type="button" title={checking ? "Suche …" : "Nach Updates suchen"} aria-label="Nach Updates suchen" disabled={busy || checking} onclick={checkUpdate} data-testid="action-check-update">
+                <span class:spin={checking}><Icon name="refresh" size={18} /></span>
+              </button>
+              <button class="btn glass icon" type="button" title="Dateien prüfen" aria-label="Dateien prüfen" disabled={busy} onclick={() => act(() => api.verify(d.key))} data-testid="action-verify">
+                <Icon name="shield" size={18} />
+              </button>
+              <button class="btn glass icon danger" type="button" title="Deinstallieren" aria-label="Deinstallieren" disabled={busy} onclick={() => (confirmUninstall = true)} data-testid="action-uninstall">
+                <Icon name="trash" size={18} />
+              </button>
+            </div>
+          {/if}
+
+          {#if installed && !job}
+            <dl class="facts tabular">
+              <div><dt>Version</dt><dd>{d.installedVersion}</dd></div>
+              <div><dt>Spielzeit</dt><dd>{formatPlaytime(d.playtimeSecs)}</dd></div>
+            </dl>
+          {/if}
         </div>
-      </header>
-
-      <div class="actions">
-        {#if action === "install"}
-          <button class="btn primary large" type="button" disabled={busy} onclick={() => act(() => api.install(d.key))} data-testid="action-install">
-            <Icon name="download" size={17} /> Installieren
-          </button>
-        {:else if action === "update"}
-          <button class="btn primary large" type="button" disabled={busy} onclick={() => act(() => api.update(d.key))} data-testid="action-update">
-            <Icon name="download" size={17} /> Aktualisieren
-          </button>
-          <button class="btn large" type="button" disabled={busy} onclick={() => act(() => api.launch(d.key))} data-testid="action-play">
-            <Icon name="play" size={15} /> Spielen
-          </button>
-        {:else if action === "play"}
-          <button class="btn primary large" type="button" disabled={busy} onclick={() => act(() => api.launch(d.key))} data-testid="action-play">
-            <Icon name="play" size={15} /> Spielen
-          </button>
-        {:else if action === "running"}
-          <button class="btn large running" type="button" disabled data-testid="action-running">
-            <span class="pulse"></span> {d.stopping ? "Wird beendet …" : "Läuft"}
-          </button>
-          <button class="btn large stop" type="button" disabled={busy || d.stopping} onclick={() => act(() => api.stop(d.key))} data-testid="action-stop" title="Spiel beenden (es darf vorher noch speichern)">
-            <Icon name="stop" size={15} /> Beenden
-          </button>
-        {:else if action === "login"}
-          <button class="btn primary large" type="button" onclick={() => app.navigate({ name: "settings", section: "accounts" })} data-testid="action-login">
-            <Icon name="user" size={16} /> Anmelden
-          </button>
-        {:else if action === "unsupported"}
-          <button class="btn large" type="button" disabled data-testid="action-unsupported">Für dein System nicht verfügbar</button>
-        {:else if action === "unavailable"}
-          <button class="btn large" type="button" disabled data-testid="action-unavailable">Nicht mehr verfügbar</button>
-        {/if}
-
-        {#if installed && !job && action !== "running"}
-          <div class="secondary">
-            <button class="btn quiet" type="button" onclick={() => act(() => api.openInstallDir(d.key))} data-testid="action-open-folder">
-              <Icon name="folder" size={16} /> Ordner öffnen
-            </button>
-            <button class="btn quiet" type="button" disabled={busy || checking} onclick={checkUpdate} data-testid="action-check-update">
-              <Icon name="refresh" size={16} /> {checking ? "Suche …" : "Nach Updates suchen"}
-            </button>
-            <button class="btn quiet" type="button" disabled={busy} onclick={() => act(() => api.verify(d.key))} data-testid="action-verify">
-              <Icon name="shield" size={16} /> Dateien prüfen
-            </button>
-            <button class="btn quiet danger" type="button" disabled={busy} onclick={() => (confirmUninstall = true)} data-testid="action-uninstall">
-              <Icon name="trash" size={16} /> Deinstallieren
-            </button>
-          </div>
-        {/if}
-
-        {#if installed && !job}
-          <div class="facts muted tabular">
-            <span>Version {d.installedVersion}</span>
-            <span>{formatPlaytime(d.playtimeSecs)}</span>
-          </div>
-        {/if}
       </div>
+    </header>
 
+    <div class="sheet" in:fly|global={{ y: 40, duration: 1000, delay: 160, easing: expoOut }}>
+    <div class="content">
       {#if job}
         <div class="download"><DownloadPanel {job} /></div>
       {/if}
@@ -204,7 +214,8 @@
         <p class="notice muted">Für dieses Spiel ist eine Anmeldung bei „{d.sourceName}“ nötig.</p>
       {/if}
 
-      <div class="tabs" role="tablist" aria-label="Abschnitte">
+      <div class="tabs" role="tablist" aria-label="Abschnitte" bind:this={tabsEl}>
+        {#if ink}<span class="ink" style:transform="translateX({ink.x}px)" style:width="{ink.w}px" aria-hidden="true"></span>{/if}
         <button role="tab" type="button" aria-selected={tab === "about"} class:active={tab === "about"} onclick={() => (tab = "about")} data-testid="tab-about">Über</button>
         <button role="tab" type="button" aria-selected={tab === "gallery"} class:active={tab === "gallery"} onclick={() => (tab = "gallery")} data-testid="tab-gallery" disabled={d.gallery.length === 0}>
           Galerie{#if d.gallery.length}<span class="n">{d.gallery.length}</span>{/if}
@@ -213,7 +224,8 @@
         <button role="tab" type="button" aria-selected={tab === "files"} class:active={tab === "files"} onclick={() => (tab = "files")} data-testid="tab-files">Dateien</button>
       </div>
 
-      <div class="panel" role="tabpanel">
+      {#key tab}
+      <div class="panel" role="tabpanel" in:fade={{ duration: 260, easing: expoOut }}>
         {#if tab === "about"}
           <div class="about" data-testid="panel-about">
             <div class="about-main">
@@ -252,7 +264,7 @@
             {#each d.gallery as item, i (item.url + i)}
               <button class="shot" type="button" onclick={() => (lightbox = i)} data-testid="gallery-item" aria-label={item.caption ?? `Bild ${i + 1}`}>
                 <Media src={item.thumbnail} alt={item.caption ?? ""} />
-                {#if item.kind === "video"}<span class="play"><Icon name="play" size={20} /></span>{/if}
+                {#if item.kind === "video"}<span class="vplay"><Icon name="play" size={20} /></span>{/if}
               </button>
             {/each}
           </div>
@@ -315,6 +327,8 @@
           </div>
         {/if}
       </div>
+      {/key}
+    </div>
     </div>
   </article>
 
@@ -340,109 +354,156 @@
     position: relative;
   }
   .hero {
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 380px;
-    overflow: hidden;
-    -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 35%, transparent 100%);
-    opacity: 0.95;
-  }
-  .content {
     position: relative;
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: 20px 40px 72px;
-  }
-  .back {
-    height: 32px;
-    padding: 0 12px;
-    background: color-mix(in srgb, var(--bg) 82%, transparent);
-    border-color: color-mix(in srgb, var(--border-strong) 70%, transparent);
-    backdrop-filter: blur(6px);
-  }
-  .back-plain {
-    margin-bottom: 12px;
-  }
-  .intro {
+    min-height: clamp(440px, 74vh, 760px);
     display: flex;
     align-items: flex-end;
-    gap: 22px;
-    margin-top: 170px;
+    color: var(--on-art);
   }
-  .icon {
-    flex: none;
-    width: 96px;
-    height: 96px;
-    border-radius: 20px;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    background: var(--bg);
+  .hero-content {
+    width: 100%;
+    padding: calc(var(--titlebar) + 40px) 64px 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
   }
   .intro-text {
     min-width: 0;
+    max-width: 680px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 12px;
   }
   .logo {
-    max-height: 72px;
-    max-width: 420px;
+    max-height: 120px;
+    max-width: 460px;
     object-fit: contain;
     object-position: left bottom;
+    filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.45));
   }
   h1 {
-    font-size: 30px;
-    letter-spacing: -0.02em;
+    font-size: clamp(56px, 7vw, 100px);
+    text-shadow: 0 6px 40px rgba(0, 0, 0, 0.35);
   }
   .by {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
-    font-size: 13px;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--on-art-muted);
+  }
+  .icon {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  }
+  .icon :global(.ph span) {
+    font-size: 12px;
   }
   .dot {
-    color: var(--text-faint);
+    color: rgba(244, 246, 248, 0.4);
+  }
+  .ea {
+    margin-left: 4px;
+    padding: 2px 7px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    color: var(--accent);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
   }
   .summary {
-    margin-top: 4px;
-    color: var(--text-muted);
-    max-width: 70ch;
+    color: var(--on-art-muted);
+    font-size: 15.5px;
+    line-height: 1.55;
+    max-width: 54ch;
   }
   .actions {
     display: flex;
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-    margin-top: 28px;
   }
   .secondary {
     display: flex;
-    gap: 2px;
+    gap: 8px;
     margin-left: 6px;
   }
+  .secondary .btn {
+    width: 56px;
+    height: 56px;
+    border-radius: 4px;
+  }
+  .secondary .danger:hover:not(:disabled) {
+    color: #ff8a80;
+  }
   .facts {
-    margin-left: auto;
+    margin: 0 0 0 auto;
     display: flex;
-    gap: 18px;
-    font-size: 13px;
+    gap: 28px;
+  }
+  .facts div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .facts dt {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--on-art-faint);
+  }
+  .facts dd {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
   }
   .running {
-    color: var(--success);
     opacity: 1 !important;
   }
   .stop {
-    color: var(--danger);
+    color: #ff8a80;
   }
   .pulse {
-    width: 8px;
-    height: 8px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
-    background: var(--success);
+    background: #4cc38a;
+    box-shadow: 0 0 0 4px rgba(76, 195, 138, 0.25);
+  }
+  .spin {
+    display: inline-flex;
+    animation: spin 900ms linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  /* Inhaltsbereich, der beim Scrollen über das Spielbild gleitet. */
+  .sheet {
+    position: relative;
+    min-height: 60vh;
+    background: color-mix(in srgb, var(--bg) 94%, transparent);
+    backdrop-filter: blur(30px) saturate(1.2);
+    border-top: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+  }
+  .content {
+    position: relative;
+    max-width: 1320px;
+    padding: 8px 64px 72px;
   }
   .download {
-    margin-top: 20px;
+    margin-bottom: 8px;
     max-width: 720px;
   }
   .notice {
@@ -450,18 +511,32 @@
     font-size: 13px;
   }
   .tabs {
+    position: relative;
     display: flex;
     gap: 4px;
-    margin-top: 40px;
+    margin-top: 8px;
     border-bottom: 1px solid var(--border);
+  }
+  .ink {
+    position: absolute;
+    left: 0;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    transition:
+      transform 450ms var(--ease-out),
+      width 450ms var(--ease-out);
   }
   .tabs button {
     position: relative;
     border: 0;
     background: none;
-    padding: 10px 12px 12px;
+    padding: 16px 12px 15px;
     color: var(--text-muted);
     font-weight: 500;
+    font-size: 14px;
+    transition: color 200ms var(--ease);
     cursor: pointer;
     display: inline-flex;
     gap: 6px;
@@ -476,16 +551,6 @@
   }
   .tabs button.active {
     color: var(--text);
-  }
-  .tabs button.active::after {
-    content: "";
-    position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: -1px;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--accent);
   }
   .n {
     font-size: 12px;
@@ -560,7 +625,7 @@
   .shot:hover {
     border-color: var(--accent-border);
   }
-  .play {
+  .vplay {
     position: absolute;
     inset: 0;
     display: grid;
@@ -642,7 +707,7 @@
   .page.narrow {
     max-width: 760px;
     margin: 0 auto;
-    padding: 32px 40px;
+    padding: calc(var(--titlebar) + 28px) 40px 32px;
   }
   .empty {
     display: flex;
